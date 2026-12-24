@@ -23,7 +23,7 @@ short_description: 8 minds. 1 question. Infinite consequences.
 
 > Drop 8 of history's greatest minds into a room. Ask a question. Watch them collide. Then turn their collision into a book, a podcast, a probability distribution, and a Twitter thread.
 
-![Python](https://img.shields.io/badge/python-3.11+-blue?style=flat-square)
+![Python](https://img.shields.io/badge/python-3.10+-blue?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 ![Cost](https://img.shields.io/badge/cost-%240-brightgreen?style=flat-square)
 [![PyPI](https://img.shields.io/pypi/v/the-council?style=flat-square&color=orange)](https://pypi.org/project/the-council/)
@@ -32,9 +32,21 @@ short_description: 8 minds. 1 question. Infinite consequences.
 
 ---
 
+## Status
+
+| | |
+|---|---|
+| Stage | Working prototype. Built in April 2026; model settings brought up to date on 25 Dec 2026 |
+| Works today | On 25 Dec 2026 (Windows, Python 3.12) the web app with its default of 3 steps, the council runner, console, dialectic, prediction, thread and dashboard ran start to finish, and the Kaggle notebook up to the end of the deliberation. All of it against a local stand-in for the model server; no real model was called. Reports were written as Quarto source, and rendering them needs Quarto. Transcript analysis, NotebookLM artifacts and the Windows .exe were not run |
+| Live demo | **Down.** Asked one question on 25 Dec 2026, its agents answered with a 404 error, because the Hugging Face Space still asks Groq for `llama-3.3-70b-versatile`, shut down on 16 August 2026. Run it locally until the Space is updated |
+| PyPI package | `the-council` 0.1.0 holds the code without the characters and settings, so its `council` command stops with a missing-file error. Use the clone below |
+| Last checked | 25 Dec 2026, by an AI agent; no person has checked this |
+
+---
+
 ## Live Demo
 
-**[https://kyeongsun-kzero.hf.space](https://huggingface.co/spaces/kyeongsun/kzero)** — no install, no API key, just go.
+**[https://kyeongsun-kzero.hf.space](https://huggingface.co/spaces/kyeongsun/kzero)** — no install, no API key, just go. Down at the moment, see Status.
 
 ---
 
@@ -43,19 +55,15 @@ short_description: 8 minds. 1 question. Infinite consequences.
 | Method | Link | What You Get |
 |--------|------|-------------|
 | **Windows .exe** | [Download kzero.exe](https://github.com/ksk5429/kzero/releases/latest) | Double-click to run. Auto-installs Ollama + model. No setup needed. |
-| **Live Demo** | [kyeongsun-kzero.hf.space](https://huggingface.co/spaces/kyeongsun/kzero) | Chat with the Council in your browser. Zero install. |
-| **Local (pip)** | See Quick Start below | Full K-ZERO Console + Hegelian dialectic + overnight batch runs |
-| **Kaggle** | [Open in Kaggle](https://kaggle.com/) | Run simulations in Kaggle notebook |
+| **Live Demo** | [kyeongsun-kzero.hf.space](https://huggingface.co/spaces/kyeongsun/kzero) | Chat with the Council in your browser. Zero install. Down at the moment, see Status. |
+| **Local** | See Quick Start below | Full K-ZERO Console + Hegelian dialectic + overnight batch runs |
+| **Kaggle** | [council_kaggle.ipynb](notebooks/council_kaggle.ipynb) | Upload the notebook to Kaggle, uncomment the two clone lines in its first cell and add your free key |
 
 ---
 
 ## Quick Start
 
 ```bash
-# Option A: Install from PyPI
-pip install the-council
-
-# Option B: Clone for full access (characters, scenarios, everything)
 git clone https://github.com/ksk5429/kzero.git && cd kzero
 pip install -r requirements.txt
 ```
@@ -66,7 +74,7 @@ Get a free API key from [console.groq.com](https://console.groq.com) or [ai.goog
 # Create .env with your free key
 echo 'LLM_API_KEY=your_key_here' > .env
 echo 'LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/' >> .env
-echo 'COUNCIL_MODEL=gemini-2.5-flash' >> .env
+echo 'COUNCIL_MODEL=gemini-3.5-flash-lite' >> .env
 ```
 
 Three ways to run:
@@ -308,7 +316,7 @@ Reports include:
 
 ## NotebookLM Artifacts
 
-The report is the seed. NotebookLM is the multiplier. One question becomes seven learning materials.
+The report is the seed. NotebookLM is the multiplier. One question becomes seven learning materials. This step uses the unofficial `notebooklm-py` library: run `pip install "notebooklm-py[browser]"`, then `notebooklm login`.
 
 ```bash
 python -m runner.artifacts reports/immortality_20260402.pdf --all
@@ -349,7 +357,7 @@ The dashboard shows:
 
 ## Architecture
 
-14 Python modules. ~6,000 lines. Zero fluff.
+15 Python modules. ~6,300 lines. Zero fluff.
 
 ```
 the_council/
@@ -361,6 +369,7 @@ the_council/
 │   ├── modes.py               # 8 discussion modes + voting engine
 │   ├── evolution.py           # Opinion tracking + convergence/divergence detection
 │   ├── predict.py             # Multi-run aggregation + probability distribution
+│   ├── overnight.py           # Unattended batch runs on a local Ollama model
 │   ├── analyze.py             # LLM transcript analysis + JSON repair
 │   ├── visualize.py           # Plotly Dash dashboard with chat log panel
 │   ├── report.py              # Quarto report generator (HTML, PDF, DOCX)
@@ -395,10 +404,11 @@ the_council/
 ├── dialectics/                # Dialectic evolution outputs
 ├── profiles/
 │   └── council_profiles.json
+├── tests/                     # Model client checks, no real model needed
 ├── requirements.txt
 ├── pyproject.toml
 ├── Dockerfile                 # HF Spaces deployment
-├── app.py                     # Gradio app for HF Spaces
+├── app.py                     # Dash app for HF Spaces
 └── .env                       # Your API key (not committed)
 ```
 
@@ -411,9 +421,11 @@ No credit card needed. Seriously.
 | Provider | Free Tier | Best Model | Signup |
 |----------|-----------|-----------|--------|
 | **Ollama** | Unlimited, local, free forever | `llama3.3:70b`, `qwen2.5:32b` | [ollama.com](https://ollama.com) |
-| **Google AI Studio** | Generous free tier | `gemini-2.5-flash` | [aistudio.google.com](https://aistudio.google.com) |
-| **Groq** | Very generous free tier | `llama-3.3-70b-versatile` | [console.groq.com](https://console.groq.com) |
-| **OpenRouter** | Free models available | `meta-llama/llama-3.3-70b-instruct:free` | [openrouter.ai](https://openrouter.ai) |
+| **Google AI Studio** | Generous free tier | `gemini-3.5-flash-lite` | [aistudio.google.com](https://aistudio.google.com) |
+| **Groq** | 10 requests and 8,000 tokens a minute, 100 requests a day | `openai/gpt-oss-120b` | [console.groq.com](https://console.groq.com) |
+| **OpenRouter** | Free models: 20 requests a minute, 50 a day | `google/gemma-4-31b-it:free` | [openrouter.ai](https://openrouter.ai) |
+
+Limits as published on 25 Dec 2026; Google shows its own only after signing in. One question in the web app takes 28 requests per step plus one: 85 with the default of 3 steps. That is too much for Groq's free plan.
 
 ```env
 # Ollama (local, unlimited, recommended for heavy use)
@@ -424,18 +436,20 @@ COUNCIL_MODEL=llama3.3:70b
 # Google AI Studio
 LLM_API_KEY=your_google_key
 LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
-COUNCIL_MODEL=gemini-2.5-flash
+COUNCIL_MODEL=gemini-3.5-flash-lite
 
 # Groq (fastest inference)
 LLM_API_KEY=gsk_your_groq_key
 LLM_BASE_URL=https://api.groq.com/openai/v1
-COUNCIL_MODEL=llama-3.3-70b-versatile
+COUNCIL_MODEL=openai/gpt-oss-120b
 
 # OpenRouter (most model variety)
 LLM_API_KEY=sk-or-your_key
 LLM_BASE_URL=https://openrouter.ai/api/v1
-COUNCIL_MODEL=meta-llama/llama-3.3-70b-instruct:free
+COUNCIL_MODEL=google/gemma-4-31b-it:free
 ```
+
+Providers retire free models often. If every reply is a 404, pick a current name from the provider's model list and set `COUNCIL_MODEL` to it. The names above were checked against the providers' pages on 25 Dec 2026.
 
 ---
 
@@ -456,7 +470,8 @@ Use primary sources. Biographies, interviews, their own writing. The richer the 
 ```bash
 mkdir characters/nietzsche
 # Create the 5 files above
-# The system auto-discovers new character folders
+# Add an entry to profiles/council_profiles.json, and its username and folder
+# to username_to_dir in runner/agent.py (load_agents)
 ```
 
 ---

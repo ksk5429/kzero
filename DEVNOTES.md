@@ -4,6 +4,17 @@
 
 ---
 
+## 2026-12-25
+
+- **Live demo down**: Groq shut down `llama-3.1-8b-instant` and `llama-3.3-70b-versatile` on 16 August 2026, and the Space still asks for the second one, so every agent returns a 404. **Fix here**: defaults, `.env.example`, README and the Kaggle notebook now name models that are served. The Space needs its own update: push this version to it and give it a provider with enough room. One question takes 85 requests at 3 steps; Groq's free plan allows 10 requests and 8,000 tokens a minute and 100 requests a day. For Google AI Studio set `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`, `COUNCIL_MODEL=gemini-3.5-flash-lite` and a key from there.
+- **Empty replies from reasoning models**: the replacement models think first, and that counts against `max_tokens`, so a limit of 100 can leave no text. **Fix**: `_OpenAIAdapter` in `runner/agent.py` asks for low reasoning effort and adds room for it.
+- **Default question never finished**: the web app stopped every run after 5 minutes, but 3 steps are 84 turns of at least 4 seconds, so the final synthesis never came. **Fix**: the limit now counts per step.
+- **Kaggle notebook**: `validate()` failed in a notebook, where `sys.stdout` has no `buffer`. **Fix**: it checks first.
+- **Claude**: the adapter read the first content block as text and sent `temperature`. Current Claude models start with a thinking block and reject `temperature`. **Fix**: read text blocks by type, send no `temperature`.
+- **PyPI**: `the-council` 0.1.0 has no `characters/`, `config/`, `profiles/` or `scenarios/`, so `council` fails after `pip install`. Not fixed; the README points to the clone.
+
+---
+
 ## 2026-04-03
 
 ### Bugs Fixed
@@ -35,7 +46,7 @@
 
 ### Tokens/Costs
 - Groq free: 100K tokens/day, 30 req/min — good for ~1 demo session
-- Groq free with `llama-3.1-8b-instant`: faster, higher rate limits
+- Groq free with `llama-3.1-8b-instant`: faster, higher rate limits (shut down 16 August 2026)
 - Google Gemini free: 20 req/day/model/key — too limited
 - Ollama local: unlimited, ~5 min per agent response on CPU
 
