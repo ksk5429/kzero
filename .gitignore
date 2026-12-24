@@ -13,6 +13,9 @@ mirofish/
 characters/*/sources/
 sources/
 
+# Memory, sessions and HTML transcripts of the web app (COUNCIL_MEMORY=1)
+data/
+
 # Generated outputs (keep samples checked in, ignore bulk)
 visualizations/*.html
 notebooks/.ipynb_checkpoints/

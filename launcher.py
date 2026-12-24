@@ -140,6 +140,11 @@ def _setup_env():
     os.environ["COUNCIL_MODEL"] = MODEL
     os.environ["COUNCIL_TEMPERATURE"] = "0.85"
     os.environ["COUNCIL_MAX_TOKENS"] = "120"
+    # A local model costs nothing and has no shared key: longer answers, more time, memory on
+    os.environ["COUNCIL_APP_MAX_TOKENS"] = "1024"
+    os.environ["COUNCIL_STEP_TIMEOUT"] = "3600"
+    os.environ["COUNCIL_MAX_STEPS"] = "10"
+    os.environ["COUNCIL_MEMORY"] = "1"
 
 
 def _find_app_dir():

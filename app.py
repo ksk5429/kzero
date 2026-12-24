@@ -9,6 +9,7 @@ Deploy:       Hugging Face Spaces, Render, Railway
 import json
 import os
 import random
+import re
 import sys
 import threading
 import time
@@ -66,6 +67,17 @@ PLACEHOLDER_QUESTIONS = [
     "Should we fear death or embrace it?",
 ]
 
+from runner.character_memory import memory_enabled
+
+# Question evolution: surface last session's unanswered question
+try:
+    from runner.session_memory import get_next_question
+    _evolved_q = get_next_question() if memory_enabled() else ""
+    if _evolved_q:
+        PLACEHOLDER_QUESTIONS.insert(0, _evolved_q[:200])
+except Exception:
+    pass
+
 PROJECT_ROOT = Path(__file__).parent
 
 # ---------------------------------------------------------------------------
@@ -85,7 +97,12 @@ _sim_running: bool = False
 _sim_done: bool = False
 _sim_stop: bool = False
 _sim_start_time: float = 0
-_SIM_TIMEOUT = 300  # Seconds per step. One step takes about 2 minutes even if the model answers at once
+# Seconds per step. A shared key on a hosted page needs a limit; a local model may set more
+_SIM_TIMEOUT_PER_STEP = int(os.getenv("COUNCIL_STEP_TIMEOUT", "300"))
+# Tokens per answer. Kept short for the same reason
+_REPLY_TOKENS = int(os.getenv("COUNCIL_APP_MAX_TOKENS", "120"))
+# Most steps a visitor can ask for. One step is about 95 requests
+_MAX_STEPS = int(os.getenv("COUNCIL_MAX_STEPS", "5"))
 
 # ---------------------------------------------------------------------------
 # Background thread: multi-step Hegelian dialectic
@@ -110,12 +127,12 @@ def _run_council(question: str, n_steps: int = 3) -> None:
     _sim_start_time = time.time()
 
     try:
-        from runner.agent import _create_client, _rotate_client, load_agents
+        from runner.agent import _create_client, load_agents
 
         # Set env vars for agent module
         original_env = {
             k: os.environ.get(k, "")
-            for k in ("LLM_API_KEY", "LLM_BASE_URL", "COUNCIL_MODEL", "COUNCIL_MAX_TOKENS")
+            for k in ("LLM_API_KEY", "LLM_BASE_URL", "COUNCIL_MODEL")
         }
         if LLM_API_KEY:
             os.environ["LLM_API_KEY"] = LLM_API_KEY
@@ -123,7 +140,7 @@ def _run_council(question: str, n_steps: int = 3) -> None:
             os.environ["LLM_BASE_URL"] = LLM_BASE_URL
         if COUNCIL_MODEL:
             os.environ["COUNCIL_MODEL"] = COUNCIL_MODEL
-        os.environ["COUNCIL_MAX_TOKENS"] = "120"
+        os.environ["COUNCIL_MAX_TOKENS"] = str(_REPLY_TOKENS)  # stays set for every answer
 
         client = _create_client()
         agents = load_agents(PROJECT_ROOT, client=client)
@@ -135,6 +152,7 @@ def _run_council(question: str, n_steps: int = 3) -> None:
 
         agent_names = [n for n in agents if "Kevin" not in n]
         history: list[dict[str, Any]] = []
+        time_up = False
 
         def _add(speaker: str, text: str, rnd: int,
                  msg_type: str = "agent", phase: str = "") -> None:
@@ -145,76 +163,276 @@ def _run_council(question: str, n_steps: int = 3) -> None:
             history.append(entry)
             _sim_messages.append(entry)
 
+        def _is_timed_out() -> bool:
+            """Check if deliberation has exceeded its time budget."""
+            return time.time() - _sim_start_time > _SIM_TIMEOUT_PER_STEP * n_steps
+
+        # Phases that get inner monologue (deep thinking before speaking)
+        _INNER_PHASES = {
+            "THESIS", "STEELMAN", "CROSS-EXAM", "REBUTTAL",
+            "SYNTHESIS", "REVISION",
+        }
+
+        def _clean_response(text: str) -> str:
+            """Strip LLM-generated speaker prefixes."""
+            cleaned = text.strip()
+            if cleaned.startswith("**["):
+                idx = cleaned.find("]:**")
+                if idx != -1:
+                    cleaned = cleaned[idx + 4:].strip()
+            elif cleaned.startswith("[") and "]:" in cleaned[:60]:
+                idx = cleaned.find("]:")
+                if idx != -1:
+                    cleaned = cleaned[idx + 2:].strip()
+            return cleaned
+
         def _agent_speak(name: str, topic: str, rnd: int,
-                         phase: str = "", max_tok: int = 100) -> None:
+                         phase: str = "") -> None:
             global _sim_stop
-            if _sim_stop or (time.time() - _sim_start_time > _SIM_TIMEOUT * n_steps):
-                _sim_stop = True
+            nonlocal time_up
+            if not _sim_stop and _is_timed_out():
+                _sim_stop = time_up = True
+            if _sim_stop:
                 return
             agent = agents[name]
             short = name.split()[0]
-            thinking_prompts = {
-                "THESIS": f"formulating position on the question",
-                "ANTITHESIS": f"identifying the weakest argument to challenge",
-                "SYNTHESIS": f"reflecting on tensions in the debate",
-                "REVISION": f"deciding whether to revise or hold firm",
-            }
             phase_key = phase.split()[-1] if phase else ""
-            thinking_desc = thinking_prompts.get(phase_key, "thinking")
 
-            # Show thinking indicator (minimum 3s visible for polling to catch it)
+            thinking_prompts = {
+                "THESIS": "formulating position on the question",
+                "STEELMAN": "steelmanning the strongest opposing argument",
+                "CROSS-EXAM": "preparing a pointed question",
+                "REBUTTAL": "defending their position",
+                "FACTION": "reading the room",
+                "SYNTHESIS": "reflecting on tensions in the debate",
+                "REVISION": "deciding whether to revise or hold firm",
+                "BALLOT": "casting their private vote",
+                "SUB-Q": "considering the emergent question",
+            }
+
+            # ==============================================
+            # PHASE 1: Inner monologue (private thinking)
+            # ==============================================
+            inner_text = ""
+            do_inner = phase_key in _INNER_PHASES
+
+            if do_inner:
+                reflect_entry = {
+                    "speaker": name,
+                    "text": f"{short} is reflecting privately...",
+                    "round": rnd, "type": "thinking", "phase": phase,
+                }
+                _sim_messages.append(reflect_entry)
+                reflect_start = time.time()
+
+                try:
+                    inner_prompt = (
+                        f"You are {name}. Before speaking publicly, think privately.\n"
+                        f"Context: {topic[:600]}\n\n"
+                        f"In 2-3 raw, honest sentences:\n"
+                        f"- What's your gut emotional reaction right now?\n"
+                        f"- Who said something that got under your skin or moved you?\n"
+                        f"- What are you tempted to say vs. what would be strategic?\n"
+                        f"Be brutally honest. Nobody else sees this.")
+                    raw_inner = agent.respond(
+                        history, current_topic=inner_prompt)
+
+                    elapsed = time.time() - reflect_start
+                    if elapsed < 2:
+                        time.sleep(2 - elapsed)
+
+                    if reflect_entry in _sim_messages:
+                        _sim_messages.remove(reflect_entry)
+
+                    if raw_inner:
+                        inner_text = _clean_response(raw_inner)[:400]
+                        # Show inner monologue to USER (not added to history)
+                        _sim_messages.append({
+                            "speaker": name,
+                            "text": inner_text,
+                            "round": rnd,
+                            "type": "inner_monologue",
+                            "phase": phase,
+                        })
+                except Exception:
+                    if reflect_entry in _sim_messages:
+                        _sim_messages.remove(reflect_entry)
+
+            # ==============================================
+            # PHASE 2: Public response
+            # ==============================================
+            thinking_desc = thinking_prompts.get(phase_key, "thinking")
             thinking_entry = {
-                "speaker": name, "text": f"{short} is {thinking_desc}...",
+                "speaker": name,
+                "text": f"{short} is {thinking_desc}...",
                 "round": rnd, "type": "thinking", "phase": phase,
             }
             _sim_messages.append(thinking_entry)
             think_start = time.time()
 
-            for attempt in range(4):
-                try:
-                    text = agent.respond(
-                        history, current_topic=topic, max_tokens=max_tok)
+            try:
+                # Inject inner monologue as private context
+                if inner_text:
+                    full_topic = (
+                        f'Your private thoughts (only you see this): "{inner_text}"\n\n'
+                        f"Now respond publicly. Your inner thoughts inform your response "
+                        f"\u2014 you may reveal or hide your true feelings. "
+                        f"Let your emotions show through emojis and stage directions "
+                        f"where they feel natural.\n\n{topic}")
+                else:
+                    full_topic = topic
 
-                    # Ensure thinking was visible for at least 3 seconds
-                    elapsed = time.time() - think_start
-                    if elapsed < 3:
-                        time.sleep(3 - elapsed)
+                text = agent.respond(history, current_topic=full_topic)
 
-                    # Replace thinking with actual response
-                    if thinking_entry in _sim_messages:
-                        _sim_messages.remove(thinking_entry)
+                elapsed = time.time() - think_start
+                if elapsed < 3:
+                    time.sleep(3 - elapsed)
 
-                    if text and not text.startswith("["):
-                        _add(name, text, rnd, "agent", phase)
+                if thinking_entry in _sim_messages:
+                    _sim_messages.remove(thinking_entry)
+
+                if text:
+                    cleaned = _clean_response(text)
+
+                    # Parse and extract confidence score
+                    conf_match = re.search(
+                        r'\[CONFIDENCE:\s*(\d+)/10\]', cleaned)
+                    if conf_match:
+                        score = min(10, max(1, int(conf_match.group(1))))
+                        confidence.setdefault(name, []).append(score)
+                        cleaned = re.sub(
+                            r'\s*\[CONFIDENCE:\s*\d+/10\]', '', cleaned
+                        ).strip()
+
+                    if cleaned and not cleaned.startswith("[Error") and not cleaned.startswith("[No ") and not cleaned.startswith("[Empty"):
+
+                        # === SELF-REVIEW GATE (3d) ===
+                        if do_inner and not _is_timed_out():
+                            try:
+                                from runner.self_review import (
+                                    build_review_prompt, build_revision_prompt)
+                                challengers = [
+                                    m["speaker"] for m in history
+                                    if m.get("type") == "agent"
+                                    and m["speaker"] != name
+                                    and short.lower() in m["text"].lower()
+                                ][-3:]
+                                review_prompt = build_review_prompt(
+                                    name, cleaned, phase_key, challengers)
+                                review = agent.respond(
+                                    [], current_topic=review_prompt,
+                                    max_tokens=100)
+                                if review and re.match(r"\W*FAIL\b", review, re.IGNORECASE):
+                                    # Regenerate with feedback
+                                    feedback = review.split(":", 1)[-1].strip()
+                                    revision_prompt = build_revision_prompt(
+                                        cleaned, feedback, topic[:500])
+                                    revised = agent.respond(
+                                        history, current_topic=revision_prompt)
+                                    if revised:
+                                        revised_clean = _clean_response(revised)
+                                        conf2 = re.search(
+                                            r'\[CONFIDENCE:\s*(\d+)/10\]',
+                                            revised_clean)
+                                        if conf2:
+                                            revised_clean = re.sub(
+                                                r'\s*\[CONFIDENCE:\s*\d+/10\]',
+                                                '', revised_clean).strip()
+                                        if revised_clean:
+                                            cleaned = revised_clean
+                            except Exception:
+                                pass  # Self-review is best-effort
+
+                        _add(name, cleaned, rnd, "agent", phase)
                         time.sleep(1)
                         return
-                except Exception as e:
-                    if thinking_entry in _sim_messages:
-                        _sim_messages.remove(thinking_entry)
 
-                    err = str(e).lower()
-                    if ("429" in err or "rate" in err or "quota" in err) and attempt < 3:
-                        wait = 5 * (attempt + 1)
-                        _sim_messages.append({
-                            "speaker": "[K-ZERO]",
-                            "text": f"Rate limit hit. Waiting {wait}s...",
-                            "round": rnd, "type": "system", "phase": "",
-                        })
-                        time.sleep(wait)
-                        _sim_messages.append(thinking_entry)
-                        think_start = time.time()
-                        try:
-                            agent.client = _rotate_client()
-                        except Exception:
-                            pass
-                        continue
-                    else:
-                        _add(name, f"[Error: {str(e)[:100]}]", rnd, "system", phase)
-                        return
+                _add(name, f"[{short} could not respond]", rnd, "system", phase)
 
-            if thinking_entry in _sim_messages:
-                _sim_messages.remove(thinking_entry)
-            _add(name, f"[{short} could not respond]", rnd, "system", phase)
+            except Exception as e:
+                if thinking_entry in _sim_messages:
+                    _sim_messages.remove(thinking_entry)
+                _add(name, f"[Error: {str(e)[:100]}]", rnd, "system", phase)
+
+        # ==============================================================
+        # DEBATE STATE TRACKING
+        # ==============================================================
+
+        def _build_position_map() -> str:
+            """Build a structured summary of where every agent currently stands."""
+            if not positions:
+                return ""
+            lines = ["Each agent's latest known position:"]
+            for agent_name, pos in positions.items():
+                lines.append(f"- **{agent_name}**: {pos[:200]}")
+            return "\n".join(lines)
+
+        def _build_challenges() -> dict[str, list[str]]:
+            """Track who challenged whom in the most recent phase."""
+            challenges: dict[str, list[str]] = {}
+            for msg in history:
+                if msg.get("type") != "agent":
+                    continue
+                speaker = msg["speaker"]
+                text = msg["text"]
+                for other in all_agents:
+                    if other != speaker:
+                        first = other.split()[0]
+                        if first.lower() in text.lower():
+                            challenges.setdefault(other, []).append(
+                                f"{speaker}: \"{text[:150]}\"")
+            return challenges
+
+        def _build_debate_state(for_agent: str) -> str:
+            """Build personalized debate briefing for a specific agent."""
+            parts = []
+
+            # Position map
+            pos_map = _build_position_map()
+            if pos_map:
+                parts.append(pos_map)
+
+            # Who challenged this agent
+            challenges = _build_challenges()
+            agent_challenges = challenges.get(for_agent, [])
+            if agent_challenges:
+                parts.append(
+                    f"People who challenged or referenced {for_agent.split()[0]}:\n"
+                    + "\n".join(f"- {c}" for c in agent_challenges[-3:]))
+
+            # Shifts tracking
+            if shifts:
+                shift_lines = [f"- **{a}** shifted: {s}" for a, s in shifts.items()]
+                parts.append("Position shifts so far:\n" + "\n".join(shift_lines))
+
+            # Confidence scores
+            if confidence:
+                conf_lines = []
+                for agent_name, scores in confidence.items():
+                    latest = scores[-1] if scores else "?"
+                    trend = ""
+                    if len(scores) >= 2:
+                        diff = scores[-1] - scores[-2]
+                        trend = f" ({'↑' if diff > 0 else '↓' if diff < 0 else '→'})"
+                    conf_lines.append(f"- {agent_name}: {latest}/10{trend}")
+                parts.append("Confidence levels:\n" + "\n".join(conf_lines))
+
+            # Faction analysis
+            if factions:
+                parts.append(f"Current factions:\n{factions[:300]}")
+
+            # Session history
+            if session_context:
+                parts.append(session_context)
+
+            return "\n\n".join(parts) if parts else ""
+
+        def _inject_state(topic: str, agent_name: str) -> str:
+            """Append debate state to topic using separator protocol."""
+            state = _build_debate_state(agent_name)
+            if state:
+                return f"{topic}|||DEBATE_STATE|||{state}"
+            return topic
 
         # ==============================================================
         # MULTI-STEP HEGELIAN DIALECTIC
@@ -222,7 +440,25 @@ def _run_council(question: str, n_steps: int = 3) -> None:
 
         all_agents = list(agent_names)
         positions: dict[str, str] = {}
+        shifts: dict[str, str] = {}
+        confidence: dict[str, list[int]] = {}
+        factions: str = ""
+        convergence_detected: bool = False
+        ballot_results: dict[str, int] = {}
+        kevin_synthesis_text: str = ""
         rnd = 0
+
+        # Load session history for cross-session awareness
+        try:
+            from runner.session_memory import build_session_context
+            session_context = build_session_context() if memory_enabled() else ""
+        except Exception:
+            session_context = ""
+
+        _TONE = (
+            "Speak naturally — say what you mean, then stop. "
+            "No filler, no rambling. A few sharp sentences beat a long speech. "
+            "End your response with [CONFIDENCE: X/10] rating how certain you are.")
 
         for step in range(1, n_steps + 1):
             if _sim_stop:
@@ -237,7 +473,7 @@ def _run_council(question: str, n_steps: int = 3) -> None:
                      f"\u2501\u2501\u2501 THE COUNCIL CONVENES \u2501\u2501\u2501\n"
                      f'Question: "{question}"\n'
                      f"Steps: {n_steps} | Agents: {len(all_agents)}\n"
-                     f"THESIS \u2192 ANTITHESIS \u2192 SYNTHESIS \u2192 REVISION",
+                     f"THESIS \u2192 STEELMAN \u2192 CROSS-EXAM \u2192 SYNTHESIS \u2192 REVISION",
                      rnd, "moderator")
             else:
                 _add("[K-ZERO]",
@@ -248,88 +484,490 @@ def _run_council(question: str, n_steps: int = 3) -> None:
             # --- THESIS ---
             rnd += 1
             phase = f"S{step} THESIS"
-            _add("[K-ZERO]", f"Step {step} \u2014 THESIS: State your position."
-                 + (" Has your thinking evolved?" if step > 1 else ""),
-                 rnd, "moderator", phase)
+            if step == 1:
+                _add("[K-ZERO]",
+                     f"Step {step} \u2014 THESIS: State your position.",
+                     rnd, "moderator", phase)
+            else:
+                _add("[K-ZERO]",
+                     f"Step {step} \u2014 THESIS: Has your thinking evolved? "
+                     f"If so, name what changed it.",
+                     rnd, "moderator", phase)
+
             for name in all_agents:
                 prev = positions.get(name, "")
-                ctx = f' Previous: "{prev[:120]}".' if prev else ""
-                _agent_speak(
-                    name,
-                    f'Question: "{question}".{ctx} State your position in 2 sentences MAX.',
-                    rnd, phase)
+                if step == 1:
+                    topic = (
+                        f'Question: "{question}". '
+                        f"State your position. Ground it in your experience — "
+                        f"what have you seen or lived that makes you believe this? {_TONE}")
+                else:
+                    topic = (
+                        f'Question: "{question}". '
+                        f'Your previous position: "{prev[:200]}". '
+                        f"Has the debate changed your thinking? If yes, name WHO or WHAT shifted you. "
+                        f"If not, explain what it would take. {_TONE}")
+                _agent_speak(name, _inject_state(topic, name), rnd, phase)
 
-            # --- ANTITHESIS ---
+            # Capture thesis positions
+            for msg in history:
+                if msg.get("phase") == phase and msg["type"] == "agent":
+                    positions[msg["speaker"]] = msg["text"][:300]
+
+            # --- KEVIN: FACTION ANALYSIS (reads the room) ---
+            if _sim_stop:
+                break
+            kevin = agents.get("Kevin (\uae40\uacbd\uc120)")
+            if kevin and len(positions) >= 3:
+                rnd += 1
+                faction_phase = f"S{step} FACTION"
+                try:
+                    faction_text = kevin.respond(
+                        history,
+                        current_topic=(
+                            f'Question: "{question}". '
+                            f"As moderator, identify the FACTIONS in this debate. "
+                            f"Group agents who hold similar positions. Name the groups, "
+                            f"list members, and describe each faction's core claim "
+                            f"in one sentence. Identify any swing votes — agents whose "
+                            f"position could go either way. {_TONE}"))
+                    if faction_text:
+                        factions = faction_text
+                        _add("Kevin (\uae40\uacbd\uc120)", faction_text,
+                             rnd, "moderator", faction_phase)
+                except Exception as e:
+                    _add("Kevin (\uae40\uacbd\uc120)", f"[Error: {e}]",
+                         rnd, "system", faction_phase)
+
+            # --- ANTITHESIS (with steelman gate) ---
+            if _sim_stop:
+                break
             rnd += 1
-            phase = f"S{step} ANTITHESIS"
+            phase = f"S{step} STEELMAN"
             _add("[K-ZERO]",
-                 f"Step {step} \u2014 ANTITHESIS: Challenge the WEAKEST argument. Name them.",
+                 f"Step {step} \u2014 STEELMAN: Before you attack, prove you understand. "
+                 f"State the STRONGEST version of the argument you disagree with most.",
                  rnd, "moderator", phase)
             random.shuffle(all_agents)
-            for name in all_agents:
-                _agent_speak(
-                    name,
-                    f'Question: "{question}". '
-                    f"Name the weakest argument and who said it. 2 sentences MAX.",
-                    rnd, phase)
 
-            # --- SYNTHESIS ---
+            # Track who each agent targets for cross-examination
+            attack_targets: dict[str, str] = {}
+            for name in all_agents:
+                topic = (
+                    f'Question: "{question}". '
+                    f"Pick the ONE person you disagree with most. "
+                    f"First, state THEIR argument in its strongest possible form — "
+                    f"better than they stated it themselves. Show you truly understand their position. "
+                    f"Then explain where it breaks down. Name them. {_TONE}")
+                _agent_speak(name, _inject_state(topic, name), rnd, phase)
+
+            # Parse steelman phase to find who targeted whom
+            for msg in history:
+                if msg.get("phase") == phase and msg["type"] == "agent":
+                    attacker = msg["speaker"]
+                    text_lower = msg["text"].lower()
+                    for target in all_agents:
+                        if target != attacker and target.split()[0].lower() in text_lower:
+                            attack_targets[attacker] = target
+                            break
+
+            # --- CROSS-EXAMINATION: direct 1-on-1 exchanges ---
+            if _sim_stop:
+                break
+
+            # Build unique challenger-defender pairs
+            cross_pairs: list[tuple[str, str]] = []
+            used_defenders: set[str] = set()
+            for challenger, defender in attack_targets.items():
+                if defender not in used_defenders:
+                    cross_pairs.append((challenger, defender))
+                    used_defenders.add(defender)
+            # Cap at 3 pairs to keep it tight
+            cross_pairs = cross_pairs[:3]
+
+            if cross_pairs:
+                rnd += 1
+                phase = f"S{step} CROSS-EXAM"
+                pair_names = ", ".join(
+                    f"{c.split()[0]} \u2194 {d.split()[0]}" for c, d in cross_pairs)
+                _add("[K-ZERO]",
+                     f"Step {step} \u2014 CROSS-EXAMINATION: Direct exchange.\n"
+                     f"Pairs: {pair_names}",
+                     rnd, "moderator", phase)
+
+                for challenger, defender in cross_pairs:
+                    if _sim_stop:
+                        break
+
+                    # Get the challenger's steelman/attack from history
+                    challenger_attack = ""
+                    for msg in history:
+                        if (msg.get("phase") == f"S{step} STEELMAN"
+                                and msg["speaker"] == challenger
+                                and msg["type"] == "agent"):
+                            challenger_attack = msg["text"][:300]
+                            break
+
+                    # Challenger asks a pointed question
+                    topic = (
+                        f'{challenger_attack}\n\n'
+                        f"You just challenged {defender}. Now ask them ONE direct question "
+                        f"that exposes the weakest point in their position. "
+                        f"Make it specific — no vague philosophical softballs. {_TONE}")
+                    _agent_speak(
+                        challenger, _inject_state(topic, challenger),
+                        rnd, phase)
+
+                    # Defender rebuts
+                    rebuttal_phase = f"S{step} REBUTTAL"
+                    topic = (
+                        f"{challenger} just challenged your position directly. "
+                        f'Their attack: "{challenger_attack[:200]}". '
+                        f"Defend yourself. Address their specific point — don't dodge, don't deflect. "
+                        f"If they found a real weakness, acknowledge it. "
+                        f"If they missed the point, explain what they got wrong. {_TONE}")
+                    _agent_speak(
+                        defender, _inject_state(topic, defender),
+                        rnd, rebuttal_phase)
+
+            # --- ACTIVE KEVIN: mid-debate intervention ---
+            if _sim_stop:
+                break
+            kevin = agents.get("Kevin (\uae40\uacbd\uc120)")
+            if kevin:
+                rnd += 1
+                intervention_phase = f"S{step} INTERVENTION"
+                try:
+                    intervention = kevin.respond(
+                        history,
+                        current_topic=(
+                            f'Question: "{question}". '
+                            f"You are the moderator. You've heard the thesis, steelman, "
+                            f"and cross-examination. Your job:\n"
+                            f"1. Call out anyone who is talking past each other or dodging.\n"
+                            f"2. Name the core tension the room hasn't resolved.\n"
+                            f"3. Redirect: ask the ONE question that would move this forward.\n"
+                            f"{_TONE}"))
+                    if intervention:
+                        _add("Kevin (\uae40\uacbd\uc120)", intervention,
+                             rnd, "moderator", intervention_phase)
+                except Exception as e:
+                    _add("Kevin (\uae40\uacbd\uc120)", f"[Error: {e}]",
+                         rnd, "system", intervention_phase)
+
+            # --- SYNTHESIS (with autonomous turn order from Kevin) ---
+            if _sim_stop:
+                break
             rnd += 1
             phase = f"S{step} SYNTHESIS"
             _add("[K-ZERO]",
                  f"Step {step} \u2014 SYNTHESIS: What tension exists? What are you NOT seeing?",
                  rnd, "moderator", phase)
-            random.shuffle(all_agents)
-            for name in all_agents:
-                _agent_speak(
-                    name,
-                    f'Question: "{question}". '
-                    f"What tension exists between your view and the best counter? 2 sentences.",
-                    rnd, phase)
 
-            # --- GOD twist ---
+            # 3e: Kevin decides speaker order for synthesis
+            synth_order = list(all_agents)
+            random.shuffle(synth_order)
+            if kevin and not _sim_stop:
+                try:
+                    order_check = kevin.respond(
+                        history,
+                        current_topic=(
+                            f"As moderator, decide who should speak next in synthesis. "
+                            f"Available: {', '.join(all_agents)}. "
+                            f"List them in order of who has the most unresolved tension "
+                            f"or was most directly challenged. "
+                            f"Reply with ONLY the names, one per line, most urgent first. "
+                            f"Anyone with nothing new to add should be listed last."),
+                        max_tokens=200)
+                    if order_check:
+                        ordered = []
+                        for line in order_check.strip().split("\n"):
+                            for a in all_agents:
+                                if a.split()[0].lower() in line.lower() and a not in ordered:
+                                    ordered.append(a)
+                        # Add anyone Kevin missed
+                        for a in all_agents:
+                            if a not in ordered:
+                                ordered.append(a)
+                        synth_order = ordered
+                except Exception:
+                    pass
+
+            for name in synth_order:
+                topic = (
+                    f'Question: "{question}". '
+                    f"After the cross-examination and Kevin's intervention, "
+                    f"what is the deepest tension in this debate that nobody has resolved? "
+                    f"Name the two strongest opposing views and say what truth each one holds. "
+                    f"What would it look like to reconcile them — or is reconciliation impossible? {_TONE}")
+                _agent_speak(name, _inject_state(topic, name), rnd, phase)
+
+            # --- GOD twist (convergence-aware) ---
+            if _sim_stop:
+                break
             rnd += 1
-            _add("[GOD]", random.choice(GOD_TWISTS), rnd, "god_mode")
+            if convergence_detected:
+                god_msg = random.choice([
+                    "STOP. You're all agreeing too easily. Someone is being polite instead of honest. Who?",
+                    "Consensus is comfortable. What is the UNCOMFORTABLE truth nobody wants to say?",
+                    "If everyone agrees, nobody is thinking hard enough. Find the fatal flaw in the emerging consensus.",
+                    "The room is converging. That means someone surrendered too easily. Call them out.",
+                ])
+                convergence_detected = False
+            else:
+                god_msg = random.choice(GOD_TWISTS)
+            _add("[GOD]", god_msg, rnd, "god_mode")
 
             # --- REVISION ---
+            if _sim_stop:
+                break
             rnd += 1
             phase = f"S{step} REVISION"
+            is_final = step == n_steps
             header = (f"Step {step} \u2014 FINAL REVISION: State your ultimate position."
-                      if step == n_steps else
+                      if is_final else
                       f"Step {step} \u2014 REVISION: Revised position carries into Step {step + 1}.")
             _add("[K-ZERO]", header, rnd, "moderator", phase)
             random.shuffle(all_agents)
             for name in all_agents:
                 prev = positions.get(name, "")
-                ctx = f' Previous: "{prev[:120]}".' if prev else ""
-                _agent_speak(
-                    name,
-                    f'Question: "{question}".{ctx} '
-                    f"Revised position in 2 sentences. Changed or held firm?",
-                    rnd, phase)
+                if is_final:
+                    topic = (
+                        f'Question: "{question}". '
+                        f'Your position was: "{prev[:200]}". '
+                        f"This is your FINAL statement to the council. "
+                        f"What is your ultimate position? Has anyone changed your mind? "
+                        f"End with the one thing you want the room to remember. {_TONE}")
+                else:
+                    topic = (
+                        f'Question: "{question}". '
+                        f'Your position was: "{prev[:200]}". '
+                        f"After the steelman, cross-examination, Kevin's redirect, and synthesis — "
+                        f"state your revised position. "
+                        f"If you changed, say who or what convinced you. "
+                        f"If you held firm, say what the strongest counter was and why it wasn't enough. {_TONE}")
+                _agent_speak(name, _inject_state(topic, name), rnd, phase)
 
-            # Carry positions forward
-            for msg in _sim_messages:
+            # Carry positions forward and track shifts
+            for msg in history:
                 if msg.get("phase") == phase and msg["type"] == "agent":
-                    positions[msg["speaker"]] = msg["text"][:200]
+                    new_pos = msg["text"][:300]
+                    old_pos = positions.get(msg["speaker"], "")
+                    if old_pos and new_pos != old_pos:
+                        shifts[msg["speaker"]] = f"Step {step}: \"{old_pos[:80]}\u2026\" \u2192 \"{new_pos[:80]}\u2026\""
+                    positions[msg["speaker"]] = new_pos
+
+            # --- CONVERGENCE DETECTION (influences next step's GOD twist) ---
+            if step < n_steps and kevin and not _sim_stop:
+                try:
+                    conv_check = kevin.respond(
+                        history,
+                        current_topic=(
+                            "As moderator, assess briefly: is the council converging "
+                            "toward consensus, diverging into deeper disagreement, or "
+                            "split into stable factions? Reply with ONLY one word first "
+                            "(CONVERGING, DIVERGING, or SPLIT) then one sentence why."),
+                        max_tokens=100)
+                    if conv_check and "CONVERGING" in conv_check.upper():
+                        convergence_detected = True
+                    else:
+                        convergence_detected = False
+                except Exception:
+                    pass
+
+        if time_up:  # the limit ends the debate, not the answer: one more request for the synthesis
+            _sim_stop = False
+            _add("[K-ZERO]", "Time is up. The council skips the ballot and goes to the final synthesis.",
+                 rnd, "moderator")
+
+        # ==============================================================
+        # SECRET BALLOT (each agent votes for best position != their own)
+        # ==============================================================
+        if not _sim_stop and not time_up and positions:
+            rnd += 1
+            ballot_phase = "BALLOT"
+            _add("[K-ZERO]",
+                 "\u2501\u2501\u2501 SECRET BALLOT \u2501\u2501\u2501\n"
+                 "Each agent now votes for the most compelling position "
+                 "that is NOT their own. Honest votes only.",
+                 rnd, "moderator", ballot_phase)
+
+            ballot_results = {}
+            for name in all_agents:
+                if _sim_stop:
+                    break
+                others = [a for a in all_agents if a != name]
+                others_str = ", ".join(others)
+                topic = (
+                    f"SECRET BALLOT. You must vote for the ONE person whose position "
+                    f"you find most compelling — but it CANNOT be yourself.\n"
+                    f"Candidates: {others_str}\n"
+                    f"Reply with ONLY the person's full name on the first line, "
+                    f"then one sentence explaining why their argument convinced you most.")
+                _agent_speak(name, _inject_state(topic, name), rnd, ballot_phase)
+
+            # Tally votes from ballot responses
+            for msg in history:
+                if msg.get("phase") == ballot_phase and msg["type"] == "agent":
+                    voter = msg["speaker"]
+                    # The name is asked for on the first line; the reason may name others
+                    first_line, _, rest = msg["text"].lower().partition("\n")
+                    named = [c for part in (first_line, rest) for c in all_agents
+                             if c != voter and c.split()[0].lower() in part]
+                    if named:
+                        ballot_results[named[0]] = ballot_results.get(named[0], 0) + 1
+
+            if ballot_results:
+                ranked = sorted(ballot_results.items(), key=lambda x: -x[1])
+                result_lines = [f"  {name}: {count} vote{'s' if count != 1 else ''}"
+                                for name, count in ranked]
+                _add("[K-ZERO]",
+                     "BALLOT RESULTS:\n" + "\n".join(result_lines),
+                     rnd, "moderator", ballot_phase)
 
         # === KEVIN: FINAL SYNTHESIS ===
         kevin = agents.get("Kevin (\uae40\uacbd\uc120)")
         if kevin and not _sim_stop:
+            # Build comprehensive summary for Kevin
+            shift_summary = ""
+            if shifts:
+                shift_lines = [f"- {a}: {s}" for a, s in shifts.items()]
+                shift_summary = "\nPosition shifts observed:\n" + "\n".join(shift_lines)
+
+            conf_summary = ""
+            if confidence:
+                conf_lines = []
+                for agent_name, scores in confidence.items():
+                    if scores:
+                        trajectory = " \u2192 ".join(str(s) for s in scores)
+                        conf_lines.append(f"- {agent_name}: {trajectory}")
+                conf_summary = "\nConfidence trajectories:\n" + "\n".join(conf_lines)
+
+            ballot_summary = ""
+            if ballot_results:
+                ranked = sorted(ballot_results.items(), key=lambda x: -x[1])
+                ballot_lines = [f"- {n}: {c} vote{'s' if c != 1 else ''}"
+                                for n, c in ranked]
+                ballot_summary = "\nSecret ballot results:\n" + "\n".join(ballot_lines)
+
             try:
                 synthesis = kevin.respond(
                     history,
                     current_topic=(
-                        "In 4-5 sentences: Who evolved? Who held firm? "
-                        "What emerged that no one held at the start? "
-                        "End with ONE unanswered question."),
-                    max_tokens=200)
-                if synthesis and not synthesis.startswith("["):
+                        f'The deliberation on "{question}" is complete.'
+                        f"{shift_summary}{conf_summary}{ballot_summary}\n\n"
+                        f"As moderator, deliver your final synthesis:\n"
+                        f"1. Who evolved their thinking and what caused it?\n"
+                        f"2. Who held firm and were they right to?\n"
+                        f"3. What insight emerged from the cross-examinations "
+                        f"that no one held at the start?\n"
+                        f"4. What did the confidence scores and ballot reveal about "
+                        f"the difference between stated positions and actual convictions?\n"
+                        f"5. What is the council's collective answer — or is there none?\n"
+                        f"6. End with ONE unanswered question that deserves its own session.\n"
+                        f"{_TONE}"),
+                    max_tokens=max(200, _REPLY_TOKENS))
+                if synthesis:
+                    kevin_synthesis_text = synthesis
                     _add("Kevin (\uae40\uacbd\uc120)", synthesis,
                          rnd + 1, "moderator", "FINAL SYNTHESIS")
             except Exception as e:
                 _add("Kevin (\uae40\uacbd\uc120)", f"[Error: {e}]",
                      rnd + 1, "system")
+
+        # === MEMORY: off unless COUNCIL_MEMORY=1. On a shared page it would carry one
+        # visitor's question and answers into the next visitor's debate ===
+        if memory_enabled():
+            # === 3g: QUESTION EVOLUTION (seed next session) ===
+            next_question = ""
+            if kevin_synthesis_text:
+                # Extract the unanswered question from Kevin's synthesis
+                for line in kevin_synthesis_text.split("\n"):
+                    if "?" in line and len(line.strip()) > 20:
+                        next_question = line.strip()
+                if next_question:
+                    _sim_messages.append({
+                        "speaker": "[K-ZERO]",
+                        "text": f"\u2192 Next session seed: \"{next_question}\"",
+                        "round": rnd + 2, "type": "moderator", "phase": "EVOLUTION",
+                    })
+
+            # === 3b: UPDATE CHARACTER MEMORIES ===
+            try:
+                from runner.character_memory import update_after_session
+                for agent_name in all_agents:
+                    agent_pos = positions.get(agent_name, "")
+                    agent_changed = agent_name in shifts
+                    agent_votes = ballot_results.get(agent_name, 0)
+                    agent_challengers = []
+                    for msg in history:
+                        if (msg.get("type") == "agent"
+                                and msg["speaker"] != agent_name
+                                and agent_name.split()[0].lower()
+                                in msg["text"].lower()):
+                            agent_challengers.append(msg["speaker"])
+                    agent_conf = confidence.get(agent_name, [])
+                    update_after_session(
+                        character_name=agent_name,
+                        question=question,
+                        final_position=agent_pos,
+                        position_changed=agent_changed,
+                        votes_received=agent_votes,
+                        challenged_by=list(set(agent_challengers)),
+                        confidence_trajectory=agent_conf,
+                    )
+            except Exception:
+                pass  # Character memory update is best-effort
+
+            # === SAVE SESSION ===
+            try:
+                from runner.session_memory import save_session
+                filepath = save_session(
+                    question=question,
+                    positions=positions,
+                    shifts=shifts,
+                    confidence=confidence,
+                    factions=factions,
+                    ballot=ballot_results,
+                    synthesis=kevin_synthesis_text,
+                    next_question=next_question,
+                )
+                _sim_messages.append({
+                    "speaker": "[K-ZERO]",
+                    "text": f"Session saved: {filepath}",
+                    "round": rnd + 3, "type": "system", "phase": "",
+                })
+            except Exception as e:
+                _sim_messages.append({
+                    "speaker": "[K-ZERO]",
+                    "text": f"Session save failed: {e}",
+                    "round": rnd + 3, "type": "system", "phase": "",
+                })
+
+            # === 3f: EXPORT TRANSCRIPT ===
+            try:
+                from runner.export_transcript import export_html
+                html_path = export_html(
+                    question=question,
+                    messages=list(_sim_messages),
+                    positions=positions,
+                    shifts=shifts,
+                    confidence=confidence,
+                    factions=factions,
+                    ballot=ballot_results,
+                    synthesis=kevin_synthesis_text,
+                )
+                _sim_messages.append({
+                    "speaker": "[K-ZERO]",
+                    "text": f"Transcript exported: {html_path}",
+                    "round": rnd + 4, "type": "system", "phase": "",
+                })
+            except Exception as e:
+                _sim_messages.append({
+                    "speaker": "[K-ZERO]",
+                    "text": f"Export failed: {e}",
+                    "round": rnd + 4, "type": "system", "phase": "",
+                })
 
     except Exception as e:
         _sim_messages.append({
@@ -395,24 +1033,27 @@ def _make_layout() -> html.Div:
 
         # --- Input bar (always visible at bottom) ---
         html.Div([
-            # Step dropdown
-            dcc.Dropdown(
-                id="step-dropdown",
-                options=[
-                    {"label": "1", "value": 1},
-                    {"label": "2", "value": 2},
-                    {"label": "3", "value": 3},
-                    {"label": "5", "value": 5},
-                ],
+            # Step spinner
+            dcc.Input(
+                id="step-spinner",
+                type="number",
                 value=3,
-                clearable=False,
+                min=1,
+                max=_MAX_STEPS,
+                step=1,
+                debounce=True,
                 style={
-                    "width": "54px",
+                    "width": "48px", "height": "44px",
                     "backgroundColor": BG,
-                    "color": TEXT,
-                    "border": "none",
-                    "fontSize": "0.85em",
+                    "color": GOLD,
+                    "border": f"1px solid {BORDER}",
+                    "borderRadius": "8px",
+                    "fontSize": "1em",
+                    "fontWeight": "700",
+                    "textAlign": "center",
                     "flexShrink": "0",
+                    "padding": "0 4px",
+                    "fontFamily": "inherit",
                 },
             ),
             # Question input
@@ -550,6 +1191,31 @@ def _bubble_system(text: str) -> html.Div:
     })
 
 
+def _bubble_inner_monologue(name: str, text: str) -> html.Div:
+    """Inner monologue — dimmed, italic, dashed border. The audience peeks inside."""
+    color = AGENT_COLORS.get(name, MUTED)
+    short = name.split()[0] if name else "?"
+    return html.Div([
+        html.Div([
+            html.Span("\U0001f9e0 ", style={"fontSize": "0.8em"}),
+            html.Span(f"{short}\u2019s inner voice", style={
+                "color": color, "fontWeight": "600", "fontSize": "0.75em",
+                "fontStyle": "italic",
+            }),
+        ]),
+        html.Div(text, style={
+            "color": MUTED, "fontSize": "0.8em",
+            "fontStyle": "italic", "lineHeight": "1.4",
+            "marginTop": "4px",
+        }),
+    ], style={
+        "borderLeft": f"2px dashed {color}50",
+        "padding": "8px 14px",
+        "opacity": "0.55",
+        "marginLeft": "20px",
+    })
+
+
 def _bubble_agent(name: str, text: str, phase: str) -> html.Div:
     """Agent chat bubble with colored avatar dot and phase badge."""
     color = AGENT_COLORS.get(name, MUTED)
@@ -567,8 +1233,14 @@ def _bubble_agent(name: str, text: str, phase: str) -> html.Div:
     badge_color = {
         "THESIS": "#2196f3",
         "ANTITHESIS": "#f44336",
+        "STEELMAN": "#ff9800",
+        "CROSS-EXAM": "#e91e63",
+        "REBUTTAL": "#e91e63",
         "SYNTHESIS": "#9c27b0",
         "REVISION": "#4caf50",
+        "INTERVENTION": "#f0c040",
+        "FACTION": "#00bcd4",
+        "BALLOT": "#ffc107",
     }.get(badge_text.upper(), MUTED)
 
     # Extract step number from phase like "S1 THESIS"
@@ -658,6 +1330,8 @@ def _build_chat(messages: list[dict]) -> list:
 
         if msg_type == "thinking":
             bubbles.append(_bubble_thinking(speaker, text))
+        elif msg_type == "inner_monologue":
+            bubbles.append(_bubble_inner_monologue(speaker, text))
         elif msg_type == "moderator" or speaker == "[K-ZERO]":
             bubbles.append(_bubble_moderator(text))
         elif msg_type == "god_mode" or speaker == "[GOD]":
@@ -681,7 +1355,7 @@ def _build_chat(messages: list[dict]) -> list:
     Input("send-btn", "n_clicks"),
     Input("question-input", "n_submit"),
     State("question-input", "value"),
-    State("step-dropdown", "value"),
+    State("step-spinner", "value"),
     State("sim-timestamp", "data"),
     prevent_initial_call=True,
 )
@@ -711,7 +1385,7 @@ def start_simulation(n_clicks, n_submit, question, n_steps, last_ts):
                 no_update, True,
             )
 
-        n_steps = n_steps or 3
+        n_steps = min(max(int(n_steps or 3), 1), _MAX_STEPS)  # the browser's min and max are not enforced here
         t = threading.Thread(
             target=_run_council,
             args=(question.strip(), n_steps),
@@ -788,10 +1462,8 @@ app.index_string = """<!DOCTYPE html>
     <style>
         body { margin: 0; background: #0d1117; }
         * { box-sizing: border-box; }
-        /* Dropdown text color fix */
-        .Select-value-label, .Select-option { color: #e6edf3 !important; }
-        .Select-menu-outer { background: #161b22 !important; border-color: #30363d !important; }
-        .Select-control { background: #0d1117 !important; border-color: #30363d !important; }
+        /* Step pill hover */
+        button:hover { opacity: 0.8; }
         /* Pulse animation for typing indicator */
         @keyframes pulse {
             0%, 100% { opacity: 1; }

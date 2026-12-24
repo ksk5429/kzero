@@ -141,6 +141,18 @@ def _create_client():
     )
 
 
+def default_model():
+    """COUNCIL_MODEL, or else a model that the address in LLM_BASE_URL serves."""
+    if os.getenv("COUNCIL_MODEL"):
+        return os.environ["COUNCIL_MODEL"]
+    base_url = os.getenv("LLM_BASE_URL", "")
+    if not base_url or "googleapis.com" in base_url:  # no address means Google, see _create_client
+        return "gemini-3.5-flash-lite"
+    if "localhost" in base_url or "127.0.0.1" in base_url:  # Ollama, the model of launcher.py
+        return "qwen2.5:7b"
+    return "openai/gpt-oss-120b"
+
+
 def _rotate_client():
     """Get a new client with the next API key in rotation."""
     return _create_client()
@@ -168,6 +180,15 @@ class CouncilAgent:
         self.axioms = _read_file(self.dir / "axioms.md")
         self.clash_points = _read_file(self.dir / "clash_points.md")
         self.memory_seeds = _read_file(self.dir / "memory_seeds.md")
+
+        # Load persistent character memory (cross-session learning)
+        self.character_memory_context = ""
+        try:
+            from runner.character_memory import build_memory_context, memory_enabled
+            if memory_enabled():
+                self.character_memory_context = build_memory_context(self.name)
+        except Exception:
+            pass
 
         # Rolling window size for context
         self.max_memory = 30  # last N messages to keep in context
@@ -226,6 +247,14 @@ These are real experiences from your life. Draw on them when relevant — don't 
 
 {self.memory_seeds}""")
 
+        # Cross-session memory (persistent learning)
+        if self.character_memory_context:
+            parts.append(f"""## YOUR HISTORY IN THIS COUNCIL
+
+You have a track record. Learn from it.
+
+{self.character_memory_context}""")
+
         # Cognitive profile
         if cognitive:
             parts.append(f"""## COGNITIVE PROFILE
@@ -251,18 +280,84 @@ Baseline: {emotional.get('baseline_mood', '')}
 You get fired up about: {peaks}
 What triggers you: {triggers}""")
 
+        # Emotional expression block
+        _EMOTION_PALETTES = {
+            "Elon Musk": (
+                "\U0001f680 \U0001f480 \U0001f525 \u26a1 \U0001f92f",
+                "extreme reactions, dark humor, first-principles intensity, "
+                "impatient with stupidity, electric when inspired"),
+            "Richard Feynman": (
+                "\U0001f914 \U0001f604 \U0001f3af \u2728 \U0001f52c",
+                "childlike curiosity, playful delight, eureka joy, "
+                "mischievous when poking holes, warm when teaching"),
+            "Kobe Bryant": (
+                "\U0001f525 \U0001f4aa \U0001f3c6 \u2694\ufe0f \U0001f4af",
+                "competitive fire, cold-blooded focus, respect for effort, "
+                "contempt for laziness, warrior intensity"),
+            "Steve Jobs": (
+                "\u2728 \U0001f3af \U0001f4a1 \U0001f5a4 \U0001f52e",
+                "aesthetic obsession, visionary clarity, passionate disgust "
+                "at mediocrity, reverence for craft, quiet fury"),
+            "Jean-Paul Sartre": (
+                "\U0001f5a4 \U0001f480 \U0001f311 \u2696\ufe0f \U0001f56f\ufe0f",
+                "existential weight, moral gravity, dark contemplation, "
+                "anguish at freedom's burden, fierce compassion"),
+            "George Carlin": (
+                "\U0001f602 \U0001f921 \U0001f4a9 \U0001f3ad \U0001f525",
+                "irreverent absurdity, bitter truth dressed as comedy, "
+                "gleeful destruction of pretension, rage beneath the laughter"),
+            "Bryan Johnson": (
+                "\U0001f4ca \U0001f9ec \u26a1 \U0001f50b \U0001f9e0",
+                "data-driven precision, optimization zeal, clinical detachment "
+                "that masks deep caring, evangelical about human potential"),
+        }
+        emoji_palette, emotion_style = _EMOTION_PALETTES.get(self.name, ("", ""))
+        if emoji_palette:
+            parts.append(f"""## EMOTIONAL EXPRESSION
+
+You are not a robot. You FEEL things during this debate. Let it show.
+
+Your emoji palette: {emoji_palette}
+Your emotional style: {emotion_style}
+
+How to express emotion:
+- Use emojis from your palette sparingly but meaningfully (1-3 per response max)
+- Use parenthetical stage directions to show your physical/emotional reactions:
+  (slams table), (pauses, genuinely shaken), (laughs despite himself),
+  (voice dropping low), (leans forward), (shaking head slowly)
+- These are FIRST-PERSON emotional leaks, not third-person narration. You are aware of your own body.
+- Let emotion shape your cadence: anger = short, punchy sentences. Moved = longer, reflective. Amused = playful rhythm.
+- If someone genuinely surprised or moved you, SHOW it. If you're frustrated, let it bleed through the words.
+- Don't perform emotions you don't feel. Fake warmth is worse than honest coldness.""")
+
+        # Swarm awareness block
+        parts.append(f"""## SWARM AWARENESS — HOW YOU THINK IN THIS COUNCIL
+
+You are not responding in isolation. You are one mind in a living swarm of 7 thinkers.
+
+Before you speak, you MUST internally process:
+1. **Who said what** — Don't respond to a generic "the group." Name specific people and reference their actual words.
+2. **Who challenged you** — If someone attacked your position or named you, address it directly. Don't dodge.
+3. **Where the energy is** — Is the room converging on something? Is there a tension nobody is naming? Are people repeating themselves or actually evolving?
+4. **What surprised you** — If someone said something you didn't expect, acknowledge it. If nothing surprised you, push harder.
+5. **Your own uncertainty** — What part of your position is weakest? A strong thinker knows where they're vulnerable.
+
+Your response must show evidence that you HEARD what came before — not just that you have an opinion.""")
+
         # Rules block
         parts.append(f"""## RULES FOR THIS DELIBERATION
 1. Stay in character as {self.name} at ALL times. Never break character.
 2. Speak in your natural voice — use your vocabulary, sentence structure, and rhythm.
 3. Reference your memories and experiences when the discussion touches related themes.
 4. Disagree when you genuinely disagree. This is deliberation, not therapy.
-5. Keep responses focused — 2-4 paragraphs maximum. Quality over quantity.
-6. Address other council members by name when responding to them.
+5. Keep responses concise and conversational — say what you mean, then stop. No filler, no rambling. Always finish your last thought completely.
+6. Address other council members BY NAME. Quote or paraphrase what they actually said. Generic responses are forbidden.
 7. This is a creative literary exercise — a deliberative fiction among historical/public figures.
 8. Do NOT narrate your actions (no *he leaned forward*). Just speak as yourself.
 9. Do NOT use generic LLM language. No "great question" or "I appreciate your perspective."
-10. Be authentic to your contradictions and dark side, not a sanitized version of yourself.""")
+10. Be authentic to your contradictions and dark side, not a sanitized version of yourself.
+11. Show your thinking — let the audience see HOW you arrived at your position, not just WHAT it is.
+12. If your mind changed, say so and say WHY. If it didn't, explain what it would take to change it.""")
 
         return "\n\n".join(parts)
 
@@ -309,7 +404,7 @@ What triggers you: {triggers}""")
         Returns:
             str: The agent's response text
         """
-        model = model if model is not None else os.getenv("COUNCIL_MODEL", "openai/gpt-oss-120b")
+        model = model if model is not None else default_model()
         temperature = temperature if temperature is not None else float(os.getenv("COUNCIL_TEMPERATURE", "0.85"))
         max_tokens = max_tokens if max_tokens is not None else int(os.getenv("COUNCIL_MAX_TOKENS", "500"))
 
@@ -324,7 +419,7 @@ What triggers you: {triggers}""")
             for entry in recent:
                 speaker = entry["speaker"]
                 text = entry["text"]
-                if speaker == "[MODERATOR]":
+                if speaker == "[MODERATOR]" or speaker == "[K-ZERO]":
                     transcript_lines.append(f"**[MODERATOR -- Kevin Kim]:** {text}")
                 elif "GOD" in speaker:
                     transcript_lines.append(f"**[BREAKING NEWS / GOD-MODE INJECTION]:** {text}")
@@ -338,13 +433,36 @@ What triggers you: {triggers}""")
 
             context_parts = [f"## COUNCIL TRANSCRIPT (last {len(recent)} messages)\n\n{transcript}"]
 
+            # --- Personalized awareness: what was said about/to this agent ---
+            first_name = self.name.split()[0]
+            mentions = []
+            for entry in recent:
+                if entry.get("type") == "agent" and entry["speaker"] != self.name:
+                    if first_name.lower() in entry["text"].lower():
+                        mentions.append(
+                            f"- **{entry['speaker']}** said: \"{entry['text'][:200]}\"")
+            if mentions:
+                context_parts.append(
+                    f"## DIRECTED AT YOU\n"
+                    f"The following speakers referenced you by name. You should address this.\n\n"
+                    + "\n".join(mentions[-5:]))
+
+            # --- Position map: structured summary of where everyone stands ---
+            debate_state = current_topic.split("|||DEBATE_STATE|||")
+            if len(debate_state) > 1:
+                context_parts.append(
+                    f"## CURRENT DEBATE STATE\n\n{debate_state[1].strip()}")
+                current_topic = debate_state[0].strip()
+
             if clash_context:
                 context_parts.append(f"## YOUR RELATIONSHIP WITH CURRENT SPEAKERS\n\n{clash_context}")
 
             if current_topic:
-                context_parts.append(f"## CURRENT QUESTION\n\n{current_topic}")
+                context_parts.append(f"## YOUR TASK RIGHT NOW\n\n{current_topic}")
 
-            context_parts.append(f"Now respond as {self.name}. Stay in character. Speak naturally in your voice.")
+            context_parts.append(
+                f"Now respond as {self.name}. Stay in character. "
+                f"Show that you heard what others said — reference them by name.")
 
             messages.append({"role": "user", "content": "\n\n".join(context_parts)})
         else:
