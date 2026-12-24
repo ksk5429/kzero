@@ -85,7 +85,7 @@ _sim_running: bool = False
 _sim_done: bool = False
 _sim_stop: bool = False
 _sim_start_time: float = 0
-_SIM_TIMEOUT = 300  # Kill simulation after 5 minutes max
+_SIM_TIMEOUT = 300  # Seconds per step. One step takes about 2 minutes even if the model answers at once
 
 # ---------------------------------------------------------------------------
 # Background thread: multi-step Hegelian dialectic
@@ -148,7 +148,7 @@ def _run_council(question: str, n_steps: int = 3) -> None:
         def _agent_speak(name: str, topic: str, rnd: int,
                          phase: str = "", max_tok: int = 100) -> None:
             global _sim_stop
-            if _sim_stop or (time.time() - _sim_start_time > _SIM_TIMEOUT):
+            if _sim_stop or (time.time() - _sim_start_time > _SIM_TIMEOUT * n_steps):
                 _sim_stop = True
                 return
             agent = agents[name]
