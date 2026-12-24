@@ -22,7 +22,7 @@ from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn
 from rich.table import Table
 
-from runner.agent import load_agents, _create_client
+from runner.agent import load_agents, _create_client, default_model
 from runner.evolution import EvolutionTracker
 
 console = Console(width=100)
@@ -256,7 +256,7 @@ def run_prediction(
     load_dotenv(Path(council_dir) / ".env")
 
     client = _create_client()
-    model = os.getenv("COUNCIL_MODEL", "llama3")
+    model = default_model()
     agents = load_agents(Path(council_dir), client)
 
     console.print()

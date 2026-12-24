@@ -14,7 +14,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 
-from runner.agent import CouncilAgent, load_agents, _create_client
+from runner.agent import CouncilAgent, load_agents, _create_client, default_model
 from runner.modes import DiscussionMode, get_mode
 
 # Agent colors for console output
@@ -205,7 +205,7 @@ class CouncilRunner:
         self.console.print(f"[dim]Scenario: {self.scenario.get('title', 'Unknown')}[/dim]")
         self.console.print(f"[dim]Mode: {mode.emoji} {mode.name} ({mode.mode_name})[/dim]")
         self.console.print(f"[dim]Rounds: {max_rounds} | Speakers/round: {speakers_per_round}[/dim]")
-        self.console.print(f"[dim]Model: {os.getenv('COUNCIL_MODEL', 'openai/gpt-oss-120b')}[/dim]")
+        self.console.print(f"[dim]Model: {default_model()}[/dim]")
         self.console.rule(style="dim")
 
         # Opening prompt from moderator (Kevin)
@@ -293,7 +293,7 @@ class CouncilRunner:
             self.console.print()
             self.console.rule("[bold]VOTING[/bold]", style="bright_yellow")
             question = self.scenario.get("title", "The question at hand")
-            model = os.getenv("COUNCIL_MODEL", "openai/gpt-oss-120b")
+            model = default_model()
             results = mode.run_vote(
                 self.agents, self.transcript, question, self.client, model
             )
@@ -365,7 +365,7 @@ class CouncilRunner:
             f"# Council of 8 — {self.scenario.get('title', 'Deliberation')}",
             f"\nDate: {datetime.now().strftime('%Y-%m-%d %H:%M')}",
             f"Rounds: {self.round_num}",
-            f"Model: {os.getenv('COUNCIL_MODEL', 'openai/gpt-oss-120b')}",
+            f"Model: {default_model()}",
             "\n---\n",
         ]
 

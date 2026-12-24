@@ -25,7 +25,7 @@ from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.text import Text
 
-from runner.agent import CouncilAgent, load_agents, _create_client
+from runner.agent import CouncilAgent, load_agents, _create_client, default_model
 from runner.modes import DiscussionMode, get_mode, list_modes, get_all_mode_names
 
 # Agent display config
@@ -332,7 +332,7 @@ class KZeroConsole:
         self._print_demiurge(f"VOTE CALLED: {question}")
         self._add_transcript("K-ZERO", f"VOTE CALLED: {question}", "god_mode")
 
-        model = os.getenv("COUNCIL_MODEL", "openai/gpt-oss-120b")
+        model = default_model()
         results = self.mode.run_vote(
             self.agents, self.transcript, question, self.client, model
         )

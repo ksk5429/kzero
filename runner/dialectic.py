@@ -29,7 +29,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from runner.agent import load_agents, _create_client
+from runner.agent import load_agents, _create_client, default_model
 
 console = Console(width=110)
 
@@ -47,7 +47,7 @@ AGENT_COLORS = {
 
 def _call_llm(agent, prompt, system_extra="", max_tokens=600):
     """Make an LLM call with the agent's full character context."""
-    model = os.getenv("COUNCIL_MODEL", "llama3")
+    model = default_model()
     temp = float(os.getenv("COUNCIL_TEMPERATURE", "0.85"))
     messages = [
         {"role": "system", "content": agent.system_prompt + "\n\n" + system_extra},
@@ -285,7 +285,7 @@ def run_dialectic(
             f"[dim]Question: {question}\n"
             f"Agents: {len(agents)} | Rounds: {n_rounds}\n"
             f"Each round: Thesis → Antithesis → Synthesis → Revision\n"
-            f"Model: {os.getenv('COUNCIL_MODEL', 'llama3')}[/dim]",
+            f"Model: {default_model()}[/dim]",
             border_style="bright_red",
             padding=(1, 2),
         ))
@@ -336,7 +336,7 @@ def run_dialectic(
         "n_rounds": n_rounds,
         "n_agents": len(agents),
         "agent_names": list(agents.keys()),
-        "model": os.getenv("COUNCIL_MODEL", "llama3"),
+        "model": default_model(),
         "timestamp": datetime.now().isoformat(),
         "rounds": all_rounds,
         "evolution_summary": {

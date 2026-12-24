@@ -80,10 +80,10 @@ def generate_report(
         Path to the generated report file
     """
     load_dotenv(Path(council_dir) / ".env")
-    from runner.agent import _create_client
+    from runner.agent import _create_client, default_model
 
     client = _create_client()
-    model = os.getenv("COUNCIL_MODEL", "llama3")
+    model = default_model()
 
     # Load prediction data
     pred_path = Path(prediction_path)

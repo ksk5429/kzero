@@ -130,10 +130,10 @@ def run_overnight(
 ):
     """Run N multi-step evolutions overnight and aggregate results."""
     load_dotenv(Path(council_dir) / ".env")
-    from runner.agent import load_agents, _create_client
+    from runner.agent import load_agents, _create_client, default_model
 
     client = _create_client()
-    model = os.getenv("COUNCIL_MODEL", "qwen2.5:7b")
+    model = default_model()
     agents = load_agents(Path(council_dir), client)
 
     console.print()

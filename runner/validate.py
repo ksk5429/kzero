@@ -146,7 +146,7 @@ def validate(council_dir):
     base_url = os.getenv("LLM_BASE_URL", "")
     model = os.getenv("COUNCIL_MODEL", "")
     if key and key != "unused":
-        console.print(f"[green]✓[/green] API key found: {key[:12]}...")
+        console.print("[green]✓[/green] API key found")
         if base_url:
             console.print(f"[green]✓[/green] Base URL: {base_url}")
         if model:

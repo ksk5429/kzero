@@ -77,6 +77,18 @@ def test_flash_lite_gets_room_but_keeps_its_own_lower_effort(server):
     assert "reasoning_effort" not in server.requests[0]
 
 
+def test_model_fits_the_address_when_none_is_named(monkeypatch):
+    monkeypatch.delenv("COUNCIL_MODEL", raising=False)
+    for address, model in (("", "gemini-3.5-flash-lite"),
+                           ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.5-flash-lite"),
+                           ("https://api.groq.com/openai/v1", "openai/gpt-oss-120b"),
+                           ("http://localhost:11434/v1", "qwen2.5:7b")):
+        monkeypatch.setenv("LLM_BASE_URL", address)
+        assert agent.default_model() == model
+    monkeypatch.setenv("COUNCIL_MODEL", "my-model")
+    assert agent.default_model() == "my-model"
+
+
 def test_claude_request_and_reply(monkeypatch):
     sent = {}
 

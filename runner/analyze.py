@@ -25,7 +25,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
-from runner.agent import _create_client
+from runner.agent import _create_client, default_model
 
 # ---------------------------------------------------------------------------
 # Setup
@@ -359,7 +359,7 @@ def analyze_transcript(transcript_path: str, output_path: str | None = None) -> 
     total_messages = len(transcript)
     transcript_text = _format_transcript_for_prompt(transcript)
 
-    model = os.getenv("COUNCIL_MODEL", "openai/gpt-oss-120b")
+    model = default_model()
 
     console.print(
         Panel(
