@@ -205,7 +205,7 @@ class CouncilRunner:
         self.console.print(f"[dim]Scenario: {self.scenario.get('title', 'Unknown')}[/dim]")
         self.console.print(f"[dim]Mode: {mode.emoji} {mode.name} ({mode.mode_name})[/dim]")
         self.console.print(f"[dim]Rounds: {max_rounds} | Speakers/round: {speakers_per_round}[/dim]")
-        self.console.print(f"[dim]Model: {os.getenv('COUNCIL_MODEL', 'llama-3.3-70b-versatile')}[/dim]")
+        self.console.print(f"[dim]Model: {os.getenv('COUNCIL_MODEL', 'openai/gpt-oss-120b')}[/dim]")
         self.console.rule(style="dim")
 
         # Opening prompt from moderator (Kevin)
@@ -293,7 +293,7 @@ class CouncilRunner:
             self.console.print()
             self.console.rule("[bold]VOTING[/bold]", style="bright_yellow")
             question = self.scenario.get("title", "The question at hand")
-            model = os.getenv("COUNCIL_MODEL", "llama-3.3-70b-versatile")
+            model = os.getenv("COUNCIL_MODEL", "openai/gpt-oss-120b")
             results = mode.run_vote(
                 self.agents, self.transcript, question, self.client, model
             )
@@ -365,7 +365,7 @@ class CouncilRunner:
             f"# Council of 8 — {self.scenario.get('title', 'Deliberation')}",
             f"\nDate: {datetime.now().strftime('%Y-%m-%d %H:%M')}",
             f"Rounds: {self.round_num}",
-            f"Model: {os.getenv('COUNCIL_MODEL', 'llama-3.3-70b-versatile')}",
+            f"Model: {os.getenv('COUNCIL_MODEL', 'openai/gpt-oss-120b')}",
             "\n---\n",
         ]
 

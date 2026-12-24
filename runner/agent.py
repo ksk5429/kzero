@@ -14,6 +14,12 @@ try:
 except ImportError:
     _AnthropicClient = None
 
+# Models that reason before they answer. The reasoning is hidden but counts against
+# max_tokens, so a short limit can run out before the first visible word.
+_REASONING_MODELS = ("gpt-oss", "gemini-3", "gemini-4")
+_REASONING_HEADROOM = 1000
+_CLAUDE_HEADROOM = 4000
+
 
 def _read_file(path):
     """Read a text file, return empty string if missing."""
@@ -64,13 +70,16 @@ class _AnthropicAdapter:
         if not user_messages:
             user_messages = [{"role": "user", "content": "Hello"}]
 
-        response = self._client.messages.create(
-            model=model,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            system=system_text.strip() if system_text else None,
-            messages=user_messages,
-        )
+        # temperature is not passed on: current Claude models and the current SDK reject it.
+        request = {
+            "model": model,
+            "max_tokens": max_tokens + _CLAUDE_HEADROOM,
+            "messages": user_messages,
+        }
+        if system_text:
+            request["system"] = system_text.strip()
+
+        response = self._client.messages.create(**request)
 
         # Wrap response to match OpenAI format
         class _Choice:
@@ -81,8 +90,29 @@ class _AnthropicAdapter:
             def __init__(self, text):
                 self.choices = [_Choice(text)] if text else []
 
-        text = response.content[0].text if response.content else ""
+        # The first block can be a thinking block, so pick the text blocks by type.
+        text = "".join(block.text for block in response.content if block.type == "text")
         return _Response(text)
+
+
+class _OpenAIAdapter:
+    """OpenAI-compatible client that leaves reasoning models room to answer."""
+
+    def __init__(self, api_key: str, base_url: str):
+        self._client = OpenAI(api_key=api_key, base_url=base_url)
+        self.chat = self
+
+    @property
+    def completions(self):
+        return self
+
+    def create(self, model, max_tokens=500, **kwargs):
+        name = model.lower()
+        if any(part in name for part in _REASONING_MODELS):
+            max_tokens += _REASONING_HEADROOM
+            if "flash-lite" not in name:  # by default it already thinks less than "low"
+                kwargs["extra_body"] = {"reasoning_effort": "low", **kwargs.get("extra_body", {})}
+        return self._client.chat.completions.create(model=model, max_tokens=max_tokens, **kwargs)
 
 
 def _create_client():
@@ -105,7 +135,7 @@ def _create_client():
 
     # Default: OpenAI-compatible
     _USE_ANTHROPIC = False
-    return OpenAI(
+    return _OpenAIAdapter(
         api_key=key,
         base_url=base_url or "https://generativelanguage.googleapis.com/v1beta/openai/",
     )
@@ -279,7 +309,7 @@ What triggers you: {triggers}""")
         Returns:
             str: The agent's response text
         """
-        model = model if model is not None else os.getenv("COUNCIL_MODEL", "llama-3.3-70b-versatile")
+        model = model if model is not None else os.getenv("COUNCIL_MODEL", "openai/gpt-oss-120b")
         temperature = temperature if temperature is not None else float(os.getenv("COUNCIL_TEMPERATURE", "0.85"))
         max_tokens = max_tokens if max_tokens is not None else int(os.getenv("COUNCIL_MAX_TOKENS", "500"))
 

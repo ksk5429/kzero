@@ -359,7 +359,7 @@ def analyze_transcript(transcript_path: str, output_path: str | None = None) -> 
     total_messages = len(transcript)
     transcript_text = _format_transcript_for_prompt(transcript)
 
-    model = os.getenv("COUNCIL_MODEL", "llama-3.3-70b-versatile")
+    model = os.getenv("COUNCIL_MODEL", "openai/gpt-oss-120b")
 
     console.print(
         Panel(
