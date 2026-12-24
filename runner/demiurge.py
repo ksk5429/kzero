@@ -332,7 +332,7 @@ class KZeroConsole:
         self._print_demiurge(f"VOTE CALLED: {question}")
         self._add_transcript("K-ZERO", f"VOTE CALLED: {question}", "god_mode")
 
-        model = os.getenv("COUNCIL_MODEL", "llama-3.3-70b-versatile")
+        model = os.getenv("COUNCIL_MODEL", "openai/gpt-oss-120b")
         results = self.mode.run_vote(
             self.agents, self.transcript, question, self.client, model
         )

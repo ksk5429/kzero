@@ -74,7 +74,7 @@ PROJECT_ROOT = Path(__file__).parent
 
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.groq.com/openai/v1")
-COUNCIL_MODEL = os.getenv("COUNCIL_MODEL", "llama-3.1-8b-instant")
+COUNCIL_MODEL = os.getenv("COUNCIL_MODEL", "openai/gpt-oss-20b")
 
 # ---------------------------------------------------------------------------
 # Shared state for thread communication
