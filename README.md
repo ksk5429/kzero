@@ -19,6 +19,8 @@ short_description: 8 minds. 1 question. Infinite consequences.
  ╚═════╝ ╚═════╝  ╚═════╝ ╚═╝  ╚═══╝ ╚═════╝╚═╝╚══════╝     ╚═════╝ ╚═╝          ╚════╝ 
 ```
 
+> Every answer is invented by a language model playing a role. Nothing here is a statement of the people portrayed.
+
 ### 8 minds. 1 question. Infinite consequences.
 
 > Drop 8 of history's greatest minds into a room. Ask a question. Watch them collide. Then turn their collision into a book, a podcast, a probability distribution, and a Twitter thread.
@@ -36,10 +38,12 @@ short_description: 8 minds. 1 question. Infinite consequences.
 
 | | |
 |---|---|
-| Stage | Working prototype. Built in April 2026; model settings brought up to date on 25 Dec 2026 |
-| Works today | On 25 Dec 2026 (Windows, Python 3.12) the web app with its default of 3 steps, the council runner, console, dialectic, prediction, thread and dashboard ran start to finish, and the Kaggle notebook up to the end of the deliberation. All of it against a local stand-in for the model server; no real model was called. Reports were written as Quarto source, and rendering them needs Quarto. Transcript analysis, NotebookLM artifacts and the Windows .exe were not run |
-| Live demo | **Down.** Asked one question on 25 Dec 2026, its agents answered with a 404 error, because the Hugging Face Space still asks Groq for `llama-3.3-70b-versatile`, shut down on 16 August 2026. Run it locally until the Space is updated |
-| PyPI package | `the-council` 0.1.0 holds the code without the characters and settings, so its `council` command stops with a missing-file error. Use the clone below |
+| Stage | Working prototype, built in April 2026 and paused since then. On 25 Dec 2026 the model settings were brought up to date and the web app's later work of 3 April was added |
+| Works today | The web app with its default of 3 steps, the council runner, console, dialectic, prediction, thread and dashboard ran start to finish on Windows, and the Kaggle notebook up to the end of the deliberation. All of it against a stand-in for the model; no real model was called. The offline tests pass on Python 3.11 to 3.14 |
+| Not checked | How well a real model follows the web app's longer prompts (steelman, cross-examination, ballot, self-review), the transcript analysis, NotebookLM artifacts and a new Windows .exe. Reports were written as Quarto source; rendering them needs Quarto |
+| Live demo | **Its agents fail.** The Space runs the version of 3 April 2026 (commit `7d4794d`), without the fixes and the later work here. Asked one question on 25 Dec 2026, its agents answered with a 404 error, because it still asks Groq for `llama-3.3-70b-versatile`, shut down on 16 August 2026. Run it locally until the Space is updated |
+| PyPI package | `the-council` 0.1.0 (2 April 2026) holds 14 modules of `runner/` and nothing else: no web app, no characters, no settings, so its `council` command stops with a missing-file error. Use the clone below |
+| Windows .exe | Release v0.2.0 (3 April 2026): the web app with a local Ollama model (`qwen2.5:7b`). Built before the later work of 3 April and before the fixes of 25 Dec 2026; not run on 25 Dec |
 | Last checked | 25 Dec 2026, by an AI agent; no person has checked this |
 
 ---
@@ -47,6 +51,8 @@ short_description: 8 minds. 1 question. Infinite consequences.
 ## Live Demo
 
 **[https://kyeongsun-kzero.hf.space](https://huggingface.co/spaces/kyeongsun/kzero)** — no install, no API key, just go. Down at the moment, see Status.
+
+The web app (`python app.py`, then http://localhost:7860) runs each step as THESIS → STEELMAN → CROSS-EXAM → SYNTHESIS → REVISION, with Kevin reading the factions and stepping in, then a secret ballot and Kevin's final synthesis. Before most turns an agent thinks privately (shown dimmed) and checks its own answer once. With 7 agents and the default of 3 steps that is about 290 to 330 requests, and up to about 430 when the checks ask for rewrites. Settings in `.env` (see `.env.example`): `COUNCIL_APP_MAX_TOKENS` (default 120 tokens an answer), `COUNCIL_STEP_TIMEOUT` (default 300 seconds a step; when the time is up, the debate skips the ballot and goes to the final synthesis), `COUNCIL_MAX_STEPS` (default 5) and `COUNCIL_MEMORY=1`, which keeps memory, session summaries and HTML transcripts in `data/` and feeds them into later debates. Leave memory off on a shared page.
 
 ---
 
@@ -68,10 +74,10 @@ git clone https://github.com/ksk5429/kzero.git && cd kzero
 pip install -r requirements.txt
 ```
 
-Get a free API key from [console.groq.com](https://console.groq.com) or [ai.google.dev](https://aistudio.google.com/apikey) (no credit card), then:
+Get a free API key from [aistudio.google.com](https://aistudio.google.com/apikey) (no credit card), then the lines below. For Groq, OpenRouter or a local model, see `.env.example`.
 
 ```bash
-# Create .env with your free key
+# Create .env with your free Google key
 echo 'LLM_API_KEY=your_key_here' > .env
 echo 'LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/' >> .env
 echo 'COUNCIL_MODEL=gemini-3.5-flash-lite' >> .env
@@ -212,7 +218,7 @@ Every simulation can run in any of 8 modes. Switch mid-session with `/mode <name
    JOHNSON           MUSK  ←——0.8——→ JOHNSON
 ```
 
-Each persona is built from ~3,500 tokens of researched personality data — speech patterns, core axioms, clash dynamics, and formative memories sourced from primary texts. The LLM doesn't improvise a personality. It inhabits one.
+Each persona is built from about 3,500 to 5,000 tokens (14 to 20 KB) of researched personality data — speech patterns, core axioms, clash dynamics, and formative memories sourced from primary texts. The LLM doesn't improvise a personality. It inhabits one. What it says in that role is still the model's invention, not the words or views of the person portrayed.
 
 ---
 
@@ -357,7 +363,7 @@ The dashboard shows:
 
 ## Architecture
 
-15 Python modules. ~6,300 lines. Zero fluff.
+19 Python files in `runner/` (about 6,900 lines) plus the web app `app.py` (about 1,500). Zero fluff.
 
 ```
 the_council/
@@ -376,9 +382,13 @@ the_council/
 │   ├── artifacts.py           # NotebookLM artifact pipeline
 │   ├── thread.py              # Twitter/X thread generator
 │   ├── validate.py            # Data integrity checker
+│   ├── self_review.py         # Web app: an agent checks its own answer once
+│   ├── character_memory.py    # Web app: memory per character (COUNCIL_MEMORY=1)
+│   ├── session_memory.py      # Web app: summaries of past sessions (COUNCIL_MEMORY=1)
+│   ├── export_transcript.py   # Web app: HTML transcript (COUNCIL_MEMORY=1)
 │   └── __init__.py
 ├── characters/
-│   ├── musk/                  # ~3,500 tokens of personality data each
+│   ├── musk/                  # 3,500 to 5,000 tokens of personality data each
 │   │   ├── personality_matrix.json
 │   │   ├── voice.md           # Speech patterns
 │   │   ├── axioms.md          # 10 core beliefs
@@ -404,7 +414,8 @@ the_council/
 ├── dialectics/                # Dialectic evolution outputs
 ├── profiles/
 │   └── council_profiles.json
-├── tests/                     # Model client checks, no real model needed
+├── tests/                     # Offline checks with a fake model, no real model needed
+├── data/                      # Web app memory and transcripts, not committed
 ├── requirements.txt
 ├── pyproject.toml
 ├── Dockerfile                 # HF Spaces deployment
@@ -421,11 +432,11 @@ No credit card needed. Seriously.
 | Provider | Free Tier | Best Model | Signup |
 |----------|-----------|-----------|--------|
 | **Ollama** | Unlimited, local, free forever | `llama3.3:70b`, `qwen2.5:32b` | [ollama.com](https://ollama.com) |
-| **Google AI Studio** | Generous free tier | `gemini-3.5-flash-lite` | [aistudio.google.com](https://aistudio.google.com) |
+| **Google AI Studio** | Free of charge, "limited access to certain models" | `gemini-3.5-flash-lite` | [aistudio.google.com](https://aistudio.google.com) |
 | **Groq** | 10 requests and 8,000 tokens a minute, 100 requests a day | `openai/gpt-oss-120b` | [console.groq.com](https://console.groq.com) |
 | **OpenRouter** | Free models: 20 requests a minute, 50 a day | `google/gemma-4-31b-it:free` | [openrouter.ai](https://openrouter.ai) |
 
-Limits as published on 25 Dec 2026; Google shows its own only after signing in. One question in the web app takes 28 requests per step plus one: 85 with the default of 3 steps. That is too much for Groq's free plan.
+Limits as published on 25 Dec 2026; Google shows its own only after signing in. One question in the web app takes about 290 to 430 requests with the default of 3 steps (see Live Demo). That is far too much for Groq's free plan.
 
 ```env
 # Ollama (local, unlimited, recommended for heavy use)
