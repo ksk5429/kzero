@@ -12,7 +12,8 @@ def validate(council_dir):
     """Validate all Council data integrity."""
     council_dir = Path(council_dir)
     import io, sys
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+    if hasattr(sys.stdout, "buffer"):  # not in a notebook
+        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
     console = Console(width=100, force_terminal=True)
     errors = []
     warnings = []
