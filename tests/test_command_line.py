@@ -3,12 +3,14 @@
 import importlib
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
 from runner import agent, predict
 
-PROGRAMS = ("analyze", "council_runner", "demiurge", "dialectic", "overnight", "predict", "report", "thread")
+PROGRAMS = ("analyze", "artifacts", "council_runner", "demiurge", "dialectic", "overnight", "predict", "report",
+            "thread", "visualize")
 
 
 @pytest.mark.parametrize("name", PROGRAMS)
@@ -36,11 +38,26 @@ def test_options_may_stand_before_the_question(monkeypatch):
     assert calls == [("Why?", {"n_runs": 3, "rounds_per_run": 3})]
 
 
-def test_no_key_stops_the_run_before_the_first_request(monkeypatch):
+@pytest.fixture
+def no_key(monkeypatch):
     for name in [n for n in os.environ if n.startswith("LLM_API_KEY")]:
         monkeypatch.delenv(name)
-    monkeypatch.setenv("LLM_BASE_URL", "")
+
+
+@pytest.mark.parametrize("address", ("", "https://api.groq.com/openai/v1"))
+def test_no_key_stops_the_run_before_the_first_request(address, monkeypatch, no_key):
+    monkeypatch.setenv("LLM_BASE_URL", address)
     with pytest.raises(SystemExit, match=r"LLM_API_KEY.*\.env"):
         agent._create_client()
-    monkeypatch.setenv("LLM_BASE_URL", "http://localhost:11434/v1")
-    agent._create_client()  # a model on this computer asks for none
+
+
+@pytest.mark.parametrize("host", ("localhost", "127.0.0.1", "0.0.0.0", "[::1]", "192.168.0.10", "host.docker.internal"))
+def test_a_model_server_of_your_own_needs_no_key(host, monkeypatch, no_key):
+    monkeypatch.setenv("LLM_BASE_URL", f"http://{host}:11434/v1")
+    agent._create_client()
+
+
+def test_both_ways_to_open_the_page_ask_for_the_host():
+    for name in ("app.py", "launcher.py"):
+        text = (Path(__file__).resolve().parent.parent / name).read_text(encoding="utf-8")
+        assert ".run(host=HOST, " in text and "0.0.0.0\"" not in text

@@ -167,7 +167,7 @@ def validate(council_dir):
     if not errors and not warnings:
         console.print("[bold green]All checks passed. Ready to run.[/bold green]")
     elif not errors:
-        console.print("[bold yellow]Passed with warnings. Simulation can run.[/bold yellow]")
+        console.print("[bold yellow]Passed with warnings.[/bold yellow]")
     else:
         console.print(f"[bold red]{len(errors)} errors found. Fix before running.[/bold red]")
 

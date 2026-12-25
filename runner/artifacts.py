@@ -1,5 +1,5 @@
 """
-K-ZERO Artifact Generator — turn deliberation reports into learning materials via NotebookLM.
+K-ZERO Artifact Generator: turn deliberation reports into learning materials via NotebookLM.
 
 The report is the seed. NotebookLM is the multiplier. One question becomes:
 - A podcast (Audio Overview)
@@ -14,9 +14,9 @@ The book was always the translation layer between superior and inferior intellig
 Now K-ZERO generates that book, and NotebookLM makes it learnable.
 
 Usage:
-    python -m runner.artifacts reports/immortality_20260402.pdf
-    python -m runner.artifacts reports/immortality_20260402.pdf --all
-    python -m runner.artifacts reports/immortality_20260402.pdf --podcast --quiz --flashcards
+    python -m runner.artifacts reports/QUESTION_TIME.qmd
+    python -m runner.artifacts reports/QUESTION_TIME.qmd --all
+    python -m runner.artifacts reports/QUESTION_TIME.qmd --podcast --quiz --flashcards
 """
 
 import asyncio
@@ -26,8 +26,6 @@ from pathlib import Path
 
 from rich.console import Console
 from rich.table import Table
-
-from notebooklm import AudioFormat, ReportFormat, QuizDifficulty, QuizQuantity
 
 console = Console(width=100)
 
@@ -45,7 +43,7 @@ async def generate_artifacts(
     all_artifacts: bool = False,
 ):
     """Upload a K-ZERO report to NotebookLM and generate learning artifacts."""
-    from notebooklm import NotebookLMClient
+    from notebooklm import AudioFormat, NotebookLMClient, QuizDifficulty, QuizQuantity, ReportFormat
 
     report_path = Path(report_path)
     if not report_path.exists():
@@ -250,7 +248,7 @@ async def generate_artifacts(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="K-ZERO Artifact Generator via NotebookLM")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("report", help="Path to K-ZERO report (PDF, HTML, or QMD)")
     parser.add_argument("--output", "-o", help="Output directory for artifacts")
     parser.add_argument("--all", action="store_true", help="Generate all artifact types")

@@ -1,7 +1,7 @@
-"""Council of 8 — Interactive Dash visualization for deliberation analysis results.
+"""Council of 8: Interactive Dash visualization for deliberation analysis results.
 
 Usage:
-    python -m runner.visualize analysis_result.json [--port 8050] [--export output.html]
+    python -m runner.visualize transcripts/meaning_of_life_20260402_204836_analysis.json
 
 Programmatic:
     from runner.visualize import create_app
@@ -1013,7 +1013,7 @@ def export_static_html(analysis_path: str | Path, output_path: str | Path) -> Pa
 def main() -> None:
     """CLI entry point: ``python -m runner.visualize``."""
     parser = argparse.ArgumentParser(
-        description="Council of 8 — Deliberation Visualization",
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "analysis_path",
