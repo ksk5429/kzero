@@ -6,7 +6,8 @@ import time
 import pytest
 
 # app.py reads its limits when it is imported; a local .env must not change this test
-os.environ.update(COUNCIL_APP_MAX_TOKENS="120", COUNCIL_STEP_TIMEOUT="300", COUNCIL_MAX_STEPS="5")
+os.environ.update(COUNCIL_APP_MAX_TOKENS="120", COUNCIL_STEP_TIMEOUT="300", COUNCIL_MAX_STEPS="5",
+                  COUNCIL_HOST="")
 
 import app  # noqa: E402
 from runner import agent  # noqa: E402
@@ -100,3 +101,17 @@ def test_step_count_from_the_browser_is_kept_in_range(monkeypatch):
     for sent, kept in ((1000, 5), (0, 3), (-4, 1), (2.0, 2), ("4", 4), (None, 3)):
         app.start_simulation(1, None, "Why?", sent, None)
         assert started[-1] == ("Why?", kept), sent
+
+
+def test_a_missing_key_is_said_on_the_page(monkeypatch):
+    monkeypatch.setattr(app, "LLM_API_KEY", "")
+    monkeypatch.setattr(app, "_sim_running", False)
+    message = app.start_simulation(1, None, "Why?", 3, None)[0]
+    assert "No API key" in message and ".env" in message
+    layout = app.app.layout() if callable(app.app.layout) else app.app.layout
+    assert layout["status-line"].style.get("display") != "none"
+
+
+def test_only_this_computer_can_open_the_page_by_default():
+    """Whoever can open the page spends the key of its owner."""
+    assert app.HOST == "127.0.0.1"

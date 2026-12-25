@@ -10,6 +10,7 @@ Usage:
     python -m runner.analyze transcripts/meaning_of_life_20260402_160855.json --output my_analysis.json
 """
 
+import argparse
 import json
 import os
 import re
@@ -477,22 +478,14 @@ def analyze_transcript(transcript_path: str, output_path: str | None = None) -> 
 # CLI entry point
 # ---------------------------------------------------------------------------
 
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("transcript", help="JSON file that runner.council_runner wrote")
+    parser.add_argument("--output", help="JSON file to write (default: next to the transcript)")
+    args = parser.parse_args()
+
+    analyze_transcript(args.transcript, args.output)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        console.print(
-            "[red]Usage: python -m runner.analyze <transcript.json> [--output <path>][/red]"
-        )
-        sys.exit(1)
-
-    _transcript_path = sys.argv[1]
-    _output_path = None
-
-    if "--output" in sys.argv:
-        idx = sys.argv.index("--output")
-        if idx + 1 < len(sys.argv):
-            _output_path = sys.argv[idx + 1]
-        else:
-            console.print("[red]--output requires a path argument[/red]")
-            sys.exit(1)
-
-    analyze_transcript(_transcript_path, _output_path)
+    main()

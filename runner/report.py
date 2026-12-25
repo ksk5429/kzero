@@ -1,5 +1,5 @@
 """
-K-ZERO Report Generator — Comprehensive Deliberation Report via Quarto.
+K-ZERO Report Generator: Comprehensive Deliberation Report via Quarto.
 
 Produces a .qmd file with embedded analysis, Plotly charts, and K-ZERO's
 divine recommendation. Renders to HTML, PDF, or DOCX via Quarto.
@@ -7,16 +7,14 @@ divine recommendation. Renders to HTML, PDF, or DOCX via Quarto.
 The report is NOT an answer. It is a map of the thought landscape.
 
 Usage:
-    python -m runner.report predictions/immortality_20260402.json
-    python -m runner.report predictions/immortality_20260402.json --format html
-    python -m runner.report predictions/immortality_20260402.json --format pdf
-    python -m runner.report predictions/immortality_20260402.json --format all
+    python -m runner.report predictions/QUESTION_TIME.json
+    python -m runner.report predictions/QUESTION_TIME.json --format all
 """
 
+import argparse
 import json
 import os
 import subprocess
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -392,6 +390,7 @@ Source: [github.com/ksk5429/kzero](https://github.com/ksk5429/kzero)
 
     # Render with Quarto
     formats = [output_format] if output_format != "all" else ["html", "pdf", "docx"]
+    missing = []
 
     for fmt in formats:
         console.print(f"  Rendering {fmt}...")
@@ -404,15 +403,20 @@ Source: [github.com/ksk5429/kzero](https://github.com/ksk5429/kzero)
                 out_file = qmd_path.with_suffix(f".{fmt}")
                 console.print(f"  [green]Generated: {out_file.name}[/green]")
             else:
-                console.print(f"  [yellow]Quarto {fmt} render issue: {result.stderr[:200]}[/yellow]")
+                missing.append(fmt)
+                console.print(f"  [yellow]Quarto {fmt} render issue: ...[/yellow]")
+                console.print(result.stderr.strip()[-600:], markup=False)  # the reason stands at the end
                 # Still have the .qmd — user can render manually
         except FileNotFoundError:
+            missing.append(fmt)
             console.print(f"  [yellow]Quarto not found. QMD saved — render manually: quarto render {qmd_path.name} --to {fmt}[/yellow]")
         except subprocess.TimeoutExpired:
+            missing.append(fmt)
             console.print(f"  [yellow]Quarto render timed out for {fmt}[/yellow]")
 
     console.print()
-    console.rule("[bold]REPORT COMPLETE[/bold]", style="bright_red")
+    title = f"REPORT WRITTEN, WITHOUT {', '.join(missing).upper()}" if missing else "REPORT COMPLETE"
+    console.rule(f"[bold]{title}[/bold]", style="bright_red")
     console.print(f"  Source: {qmd_path}")
     console.print(f"  The Council has spoken. The question returns to you.")
 
@@ -421,19 +425,12 @@ Source: [github.com/ksk5429/kzero](https://github.com/ksk5429/kzero)
 
 def main():
     """CLI entry point."""
-    args = sys.argv[1:]
-    if not args:
-        console.print("[red]Usage: python -m runner.report predictions/<file>.json [--format html|pdf|docx|all][/red]")
-        sys.exit(1)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("prediction", help="JSON file that runner.predict wrote")
+    parser.add_argument("--format", choices=("html", "pdf", "docx", "all"), default="html")
+    args = parser.parse_args()
 
-    prediction_path = args[0]
-    output_format = "html"
-
-    for i, arg in enumerate(args[1:], 1):
-        if arg == "--format" and i < len(args):
-            output_format = args[i + 1] if i + 1 < len(args) else "html"
-
-    generate_report(prediction_path, output_format=output_format)
+    generate_report(args.prediction, output_format=args.format)
 
 
 if __name__ == "__main__":

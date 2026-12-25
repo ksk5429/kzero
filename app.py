@@ -103,6 +103,8 @@ _SIM_TIMEOUT_PER_STEP = int(os.getenv("COUNCIL_STEP_TIMEOUT", "300"))
 _REPLY_TOKENS = int(os.getenv("COUNCIL_APP_MAX_TOKENS", "120"))
 # Most steps a visitor can ask for. One step is about 95 requests
 _MAX_STEPS = int(os.getenv("COUNCIL_MAX_STEPS", "5"))
+# Who can open the page and so spend the key: only this computer. The Dockerfile sets 0.0.0.0
+HOST = os.getenv("COUNCIL_HOST") or "127.0.0.1"
 
 # ---------------------------------------------------------------------------
 # Background thread: multi-step Hegelian dialectic
@@ -1114,8 +1116,10 @@ def _make_layout() -> html.Div:
         }),
 
         # --- Status line ---
-        html.Div(id="status-line", style={
-            "display": "none",
+        html.Div(id="status-line", role="status", style={
+            "position": "fixed", "bottom": "90px", "left": "0", "right": "0", "zIndex": "100",
+            "textAlign": "center", "color": GOLD, "fontSize": "0.85em", "pointerEvents": "none",
+            "backgroundColor": BG,
         }),
 
         # --- Polling interval ---
@@ -1130,7 +1134,7 @@ def _make_layout() -> html.Div:
         "fontFamily": "'Inter', 'Segoe UI', 'Noto Sans KR', system-ui, sans-serif",
         "color": TEXT,
         "margin": "0",
-        "paddingBottom": "60px",
+        "paddingBottom": "120px",
     })
 
 
@@ -1380,7 +1384,7 @@ def start_simulation(n_clicks, n_submit, question, n_steps, last_ts):
 
         if not LLM_API_KEY:
             return (
-                f"No API key. Set LLM_API_KEY as HF Space secret. "
+                f"No API key. Put LLM_API_KEY into .env (see .env.example), or into the secrets of the Space. "
                 f"(URL={LLM_BASE_URL}, MODEL={COUNCIL_MODEL})",
                 no_update, True,
             )
@@ -1525,4 +1529,4 @@ def stop_and_redirect():
 server = app.server  # For WSGI deployment
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=7860, debug=False)
+    app.run(host=HOST, port=7860, debug=False)

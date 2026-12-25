@@ -40,7 +40,7 @@ short_description: 8 minds. 1 question. Infinite consequences.
 |---|---|
 | Stage | Working prototype, built in April 2026 and paused since then. On 25 Dec 2026 the model settings were brought up to date and the web app's later work of 3 April was added |
 | Works today | The web app with its default of 3 steps, the council runner, console, dialectic, prediction, thread and dashboard ran start to finish on Windows, and the Kaggle notebook up to the end of the deliberation. All of it against a stand-in for the model; no real model was called. The offline tests pass on Python 3.11 to 3.14 |
-| Not checked | How well a real model follows the web app's longer prompts (steelman, cross-examination, ballot, self-review), the transcript analysis, NotebookLM artifacts and a new Windows .exe. Reports were written as Quarto source; rendering them needs Quarto |
+| Not checked | How well a real model follows the web app's longer prompts (steelman, cross-examination, ballot, self-review), the transcript analysis, NotebookLM artifacts and a new Windows .exe. Reports were written as Quarto source; rendering them needs Quarto and Jupyter |
 | Live demo | **Its agents fail.** The Space runs the version of 3 April 2026 (commit `7d4794d`), without the fixes and the later work here. Asked one question on 25 Dec 2026, its agents answered with a 404 error, because it still asks Groq for `llama-3.3-70b-versatile`, shut down on 16 August 2026. Run it locally until the Space is updated |
 | PyPI package | `the-council` 0.1.0 (2 April 2026) holds 14 modules of `runner/` and nothing else: no web app, no characters, no settings, so its `council` command stops with a missing-file error. Use the clone below |
 | Windows .exe | Release v0.2.0 (3 April 2026): the web app with a local Ollama model (`qwen2.5:7b`). Built before the later work of 3 April and before the fixes of 25 Dec 2026; not run on 25 Dec |
@@ -52,7 +52,7 @@ short_description: 8 minds. 1 question. Infinite consequences.
 
 **[https://kyeongsun-kzero.hf.space](https://huggingface.co/spaces/kyeongsun/kzero)** — no install, no API key, just go. Down at the moment, see Status.
 
-The web app (`python app.py`, then http://localhost:7860) runs each step as THESIS → STEELMAN → CROSS-EXAM → SYNTHESIS → REVISION, with Kevin reading the factions and stepping in, then a secret ballot and Kevin's final synthesis. Before most turns an agent thinks privately (shown dimmed) and checks its own answer once. With 7 agents and the default of 3 steps that is about 290 to 330 requests, and up to about 430 when the checks ask for rewrites. Settings in `.env` (see `.env.example`): `COUNCIL_APP_MAX_TOKENS` (default 120 tokens an answer), `COUNCIL_STEP_TIMEOUT` (default 300 seconds a step; when the time is up, the debate skips the ballot and goes to the final synthesis), `COUNCIL_MAX_STEPS` (default 5) and `COUNCIL_MEMORY=1`, which keeps memory, session summaries and HTML transcripts in `data/` and feeds them into later debates. Leave memory off on a shared page.
+The web app (`python app.py`, then http://localhost:7860, open to this computer only unless `COUNCIL_HOST` says otherwise) runs each step as THESIS → STEELMAN → CROSS-EXAM → SYNTHESIS → REVISION, with Kevin reading the factions and stepping in, then a secret ballot and Kevin's final synthesis. Before most turns an agent thinks privately (shown dimmed) and checks its own answer once. With 7 agents and the default of 3 steps that is about 290 to 330 requests, and up to about 430 when the checks ask for rewrites. Settings in `.env` (see `.env.example`): `COUNCIL_APP_MAX_TOKENS` (default 120 tokens an answer), `COUNCIL_STEP_TIMEOUT` (default 300 seconds a step; when the time is up, the debate skips the ballot and goes to the final synthesis), `COUNCIL_MAX_STEPS` (default 5) and `COUNCIL_MEMORY=1`, which keeps memory, session summaries and HTML transcripts in `data/` and feeds them into later debates. Leave memory off on a shared page.
 
 ---
 
@@ -74,14 +74,13 @@ git clone https://github.com/ksk5429/kzero.git && cd kzero
 pip install -r requirements.txt
 ```
 
-Get a free API key from [aistudio.google.com](https://aistudio.google.com/apikey) (no credit card), then the lines below. For Groq, OpenRouter or a local model, see `.env.example`.
+Get a free API key from [aistudio.google.com](https://aistudio.google.com/apikey) (no credit card), then copy the example settings. For Groq, OpenRouter or a local model, see `.env.example`.
 
 ```bash
-# Create .env with your free Google key
-echo 'LLM_API_KEY=your_key_here' > .env
-echo 'LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/' >> .env
-echo 'COUNCIL_MODEL=gemini-3.5-flash-lite' >> .env
+cp .env.example .env
 ```
+
+Then open `.env` in a text editor and put your key in place of `your-google-ai-key`. The other settings in it are ready for Google.
 
 Three ways to run:
 
@@ -120,14 +119,16 @@ One question in. Seven artifacts out.
 ```
 
 ```bash
-# Full pipeline, start to finish
-python -m runner.council_runner --rounds 5                          # Simulate
-python -m runner.analyze transcripts/session_*.json                 # Analyze
-python -m runner.predict "Is AI the next stage of evolution?" --runs 10  # Predict
-python -m runner.report predictions/session_*.json --format all     # Report
-python -m runner.artifacts reports/session_*.pdf --all              # Artifacts
-python -m runner.thread transcripts/session_*.json                  # Twitter thread
-python -m runner.visualize transcripts/session_*_analysis.json      # Dashboard
+# Full pipeline, start to finish. Each step prints the name of the file that it wrote:
+# put that name into the lines after it, in place of TIME (such as 20260402_204836) and QUESTION.
+# --help after any of them lists its options and starts nothing
+python -m runner.council_runner --rounds 5                                 # Simulate
+python -m runner.analyze transcripts/meaning_of_life_TIME.json             # Analyze
+python -m runner.predict "Is AI the next stage of evolution?" --runs 10    # Predict
+python -m runner.report predictions/QUESTION_TIME.json --format all        # Report
+python -m runner.artifacts reports/QUESTION_TIME.qmd --all                 # Artifacts
+python -m runner.thread transcripts/meaning_of_life_TIME.json              # Twitter thread
+python -m runner.visualize transcripts/meaning_of_life_TIME_analysis.json  # Dashboard
 ```
 
 ---
@@ -306,10 +307,12 @@ The distribution reveals what no single run can: whether the question has a cent
 Turn simulation results into polished Quarto reports — the translation layer between swarm intelligence and human understanding.
 
 ```bash
-python -m runner.report predictions/immortality_20260402.json --format html
-python -m runner.report predictions/immortality_20260402.json --format pdf
-python -m runner.report predictions/immortality_20260402.json --format all   # HTML + PDF + DOCX
+# with the prediction that comes with the repository
+python -m runner.report predictions/should_humanity_pursue_biological_immort_20260402_180818.json --format html
+# or --format pdf, --format docx, --format all
 ```
+
+The report is written as Quarto source. Drawing it as HTML, PDF or DOCX needs [Quarto](https://quarto.org) and Jupyter in the same Python (`pip install jupyter`); PDF needs LaTeX, too (`quarto install tinytex`). Drawing was not checked on 25 Dec 2026.
 
 Reports include:
 - Executive summary (LLM-generated)
@@ -325,7 +328,7 @@ Reports include:
 The report is the seed. NotebookLM is the multiplier. One question becomes seven learning materials. This step uses the unofficial `notebooklm-py` library: run `pip install "notebooklm-py[browser]"`, then `notebooklm login`.
 
 ```bash
-python -m runner.artifacts reports/immortality_20260402.pdf --all
+python -m runner.artifacts reports/should_humanity_pursue_biological_immortality_20260402_181950.qmd --all
 ```
 
 | Artifact | What You Get |
@@ -346,9 +349,12 @@ python -m runner.artifacts reports/immortality_20260402.pdf --all
 Interactive Plotly Dash dashboard showing everything that happened.
 
 ```bash
-python -m runner.analyze transcripts/session_20260402.json
-python -m runner.visualize transcripts/session_20260402_analysis.json
+# an analysis that comes with the repository: needs no model
+python -m runner.visualize transcripts/meaning_of_life_20260402_204836_analysis.json
 # Opens at http://localhost:8050
+
+# a transcript of your own is analyzed first
+python -m runner.analyze transcripts/meaning_of_life_TIME.json
 ```
 
 The dashboard shows:

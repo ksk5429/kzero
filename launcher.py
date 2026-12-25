@@ -245,8 +245,8 @@ def main():
             pass
 
     try:
-        from app import app as dash_app
-        dash_app.run(host="0.0.0.0", port=APP_PORT, debug=False)
+        from app import HOST, app as dash_app
+        dash_app.run(host=HOST, port=APP_PORT, debug=False)
     except (KeyboardInterrupt, SystemExit):
         _cleanup()
     except Exception as e:

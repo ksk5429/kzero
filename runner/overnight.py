@@ -1,5 +1,5 @@
 """
-K-ZERO Overnight Runner — multi-run, multi-step evolving deliberation on Ollama.
+K-ZERO Overnight Runner: multi-run, multi-step evolving deliberation on Ollama.
 
 Runs N simulations, each with M Hegelian evolution steps.
 Positions carry forward between steps within each run.
@@ -11,10 +11,10 @@ Usage:
     python -m runner.overnight "Is AI the next stage of evolution?" --runs 100 --steps 5
 """
 
+import argparse
 import json
 import os
 import random
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -305,25 +305,13 @@ def _save_aggregation(results, question, n_runs, n_steps, model, out_dir):
 
 
 def main():
-    args = sys.argv[1:]
-    if not args:
-        console.print("[red]Usage: python -m runner.overnight \"question\" --runs 50 --steps 3[/red]")
-        sys.exit(1)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("question")
+    parser.add_argument("--runs", type=int, default=50)
+    parser.add_argument("--steps", type=int, default=3)
+    args = parser.parse_args()
 
-    question = args[0]
-    n_runs = 50
-    n_steps = 3
-
-    i = 1
-    while i < len(args):
-        if args[i] == "--runs" and i + 1 < len(args):
-            n_runs = int(args[i + 1]); i += 2
-        elif args[i] == "--steps" and i + 1 < len(args):
-            n_steps = int(args[i + 1]); i += 2
-        else:
-            i += 1
-
-    run_overnight(question, n_runs=n_runs, n_steps=n_steps)
+    run_overnight(args.question, n_runs=args.runs, n_steps=args.steps)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 """
-K-ZERO Console — Human-in-the-loop God Mode for the Council of 8.
+K-ZERO Console: Human-in-the-loop God Mode for the Council of 8.
 
-K-ZERO: Kim Kyeong-Sun as Zero — the god-position that starts from nothing and asks everything.
+K-ZERO: Kim Kyeong-Sun as Zero, the god-position that starts from nothing and asks everything.
 You pose questions, inject variables, chat with individual agents,
 and observe how the council reacts in real-time.
 
@@ -10,10 +10,10 @@ Usage:
     python -m runner.demiurge --scenario scenarios/scenario_02_ai_alignment.json
 """
 
+import argparse
 import json
 import os
 import random
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -537,15 +537,11 @@ class KZeroConsole:
 
 def main():
     """CLI entry point."""
-    council_dir = Path(__file__).parent.parent
-    scenario_path = None
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--scenario", help="JSON file of the scenario (default: the meaning of life)")
+    args = parser.parse_args()
 
-    args = sys.argv[1:]
-    for i, arg in enumerate(args):
-        if arg == "--scenario" and i + 1 < len(args):
-            scenario_path = args[i + 1]
-
-    console = KZeroConsole(council_dir, scenario_path)
+    console = KZeroConsole(Path(__file__).parent.parent, args.scenario)
     console.run()
 
 

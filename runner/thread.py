@@ -1,17 +1,18 @@
 """Twitter/X thread generator for Council of 8 transcripts.
 
 Reads a transcript JSON and its analysis JSON, then generates a shareable
-Twitter/X thread formatted as markdown — each tweet under 280 characters.
+Twitter/X thread formatted as markdown, each tweet under 280 characters.
 
 Usage:
-    python -m runner.thread transcripts/meaning_of_life_*.json
-    python -m runner.thread transcripts/meaning_of_life_*.json --output thread.md
+    python -m runner.thread transcripts/meaning_of_life_20260402_160855.json
+    python -m runner.thread transcripts/meaning_of_life_20260402_160855.json --output thread.md
 
 Programmatic:
     from runner.thread import generate_thread
-    md = generate_thread("transcripts/meaning_of_life_20260402.json")
+    md = generate_thread("transcripts/meaning_of_life_20260402_160855.json")
 """
 
+import argparse
 import json
 import os
 import sys
@@ -282,29 +283,12 @@ def generate_thread(
 
 def main() -> None:
     """CLI entry point for thread generation."""
-    if len(sys.argv) < 2:
-        console.print(
-            "[red]Usage: python -m runner.thread <transcript.json> "
-            "[--analysis <analysis.json>] [--output <output.md>][/red]"
-        )
-        sys.exit(1)
-
-    transcript_path = Path(sys.argv[1])
-    analysis_path: Path | None = None
-    output_path: Path | None = None
-
-    # Parse optional flags
-    args = sys.argv[2:]
-    i = 0
-    while i < len(args):
-        if args[i] in ("--analysis", "-a") and i + 1 < len(args):
-            analysis_path = Path(args[i + 1])
-            i += 2
-        elif args[i] in ("--output", "-o") and i + 1 < len(args):
-            output_path = Path(args[i + 1])
-            i += 2
-        else:
-            i += 1
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("transcript", type=Path, help="JSON file that runner.council_runner wrote")
+    parser.add_argument("--analysis", "-a", type=Path, help="JSON file that runner.analyze wrote")
+    parser.add_argument("--output", "-o", type=Path)
+    args = parser.parse_args()
+    transcript_path, analysis_path, output_path = args.transcript, args.analysis, args.output
 
     if not transcript_path.exists():
         console.print(f"[red]Transcript not found: {transcript_path}[/red]")

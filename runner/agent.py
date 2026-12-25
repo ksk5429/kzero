@@ -115,6 +115,10 @@ class _OpenAIAdapter:
         return self._client.chat.completions.create(model=model, max_tokens=max_tokens, **kwargs)
 
 
+def _is_local(base_url):
+    return "localhost" in base_url or "127.0.0.1" in base_url
+
+
 def _create_client():
     """Create an LLM client, rotating through available API keys.
     Supports: OpenAI-compatible APIs (Groq, Gemini, OpenRouter, Ollama) + Anthropic Claude.
@@ -125,6 +129,8 @@ def _create_client():
     _key_index += 1
 
     base_url = os.getenv("LLM_BASE_URL", "")
+    if key == "unused" and not _is_local(base_url):
+        raise SystemExit("No API key. Put LLM_API_KEY into .env (see .env.example).")
 
     # Detect Anthropic (Claude API)
     if key.startswith("sk-ant-") or "anthropic" in base_url.lower():
@@ -148,7 +154,7 @@ def default_model():
     base_url = os.getenv("LLM_BASE_URL", "")
     if not base_url or "googleapis.com" in base_url:  # no address means Google, see _create_client
         return "gemini-3.5-flash-lite"
-    if "localhost" in base_url or "127.0.0.1" in base_url:  # Ollama, the model of launcher.py
+    if _is_local(base_url):  # Ollama, the model of launcher.py
         return "qwen2.5:7b"
     return "openai/gpt-oss-120b"
 

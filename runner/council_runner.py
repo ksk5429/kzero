@@ -1,9 +1,14 @@
-"""Council Runner — main simulation loop for the Council of 8."""
+"""Council Runner: main simulation loop for the Council of 8.
 
+Usage:
+    python -m runner.council_runner --rounds 5
+    python -m runner.council_runner --scenario scenarios/scenario_02_ai_alignment.json
+"""
+
+import argparse
 import json
 import os
 import random
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -396,20 +401,13 @@ class CouncilRunner:
 
 def main():
     """CLI entry point."""
-    council_dir = Path(__file__).parent.parent
-    scenario_path = None
-    max_rounds = 5  # Default to 5 for testing
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--scenario", help="JSON file of the scenario (default: the meaning of life)")
+    parser.add_argument("--rounds", type=int, default=5)
+    args = parser.parse_args()
 
-    # Parse CLI args
-    args = sys.argv[1:]
-    for i, arg in enumerate(args):
-        if arg == "--scenario" and i + 1 < len(args):
-            scenario_path = args[i + 1]
-        elif arg == "--rounds" and i + 1 < len(args):
-            max_rounds = int(args[i + 1])
-
-    runner = CouncilRunner(council_dir, scenario_path)
-    runner.run(max_rounds=max_rounds)
+    runner = CouncilRunner(Path(__file__).parent.parent, args.scenario)
+    runner.run(max_rounds=args.rounds)
 
 
 if __name__ == "__main__":

@@ -1,24 +1,24 @@
 """
-Dialectical Evolution Engine — agents don't just respond, they EVOLVE.
+Dialectical Evolution Engine: agents don't just respond, they EVOLVE.
 
 Each round follows Hegel's dialectic as an algorithm:
-  1. THESIS   — Agent states their position on the question
-  2. ANTITHESIS — Agent reviews ALL other responses, identifies challenges
-  3. SYNTHESIS — Agent reflects deeply, integrating what challenged them
-  4. REVISION  — Agent produces a revised position (may be the same, or shifted)
+  1. THESIS: Agent states their position on the question
+  2. ANTITHESIS: Agent reviews ALL other responses, identifies challenges
+  3. SYNTHESIS: Agent reflects deeply, integrating what challenged them
+  4. REVISION: Agent produces a revised position (may be the same, or shifted)
 
 Over N rounds, positions genuinely evolve. The output is not a transcript
-but a THOUGHT EVOLUTION MAP — showing how each mind changed and why.
+but a THOUGHT EVOLUTION MAP, showing how each mind changed and why.
 
 Usage:
     python -m runner.dialectic "Should humanity pursue immortality?" --rounds 5
     python -m runner.dialectic "Is AI the next stage of evolution?" --rounds 3 --agents 4
 """
 
+import argparse
 import json
 import os
 import random
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -362,30 +362,20 @@ def run_dialectic(
 
 
 def main():
-    args = sys.argv[1:]
-    if not args:
-        console.print("[red]Usage: python -m runner.dialectic \"Your question\" --rounds 5[/red]")
-        sys.exit(1)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("question")
+    parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--agents", type=int, default=8)
+    parser.add_argument("--random", action="store_true", help="3 to 10 rounds and 3 to 8 agents, by chance")
+    args = parser.parse_args()
 
-    question = args[0]
-    n_rounds = 5
-    n_agents = 8
-    randomize = False
-
-    for i, arg in enumerate(args[1:], 1):
-        if arg == "--rounds" and i < len(args):
-            n_rounds = int(args[i + 1]) if i + 1 < len(args) else 5
-        elif arg == "--agents" and i < len(args):
-            n_agents = int(args[i + 1]) if i + 1 < len(args) else 8
-        elif arg == "--random":
-            randomize = True
-
-    if randomize:
+    n_rounds, n_agents = args.rounds, args.agents
+    if args.random:
         n_rounds = random.randint(3, 10)
         n_agents = random.randint(3, 8)
         console.print(f"[dim]Randomized: {n_rounds} rounds, {n_agents} agents[/dim]")
 
-    run_dialectic(question, n_rounds=n_rounds, n_agents=n_agents)
+    run_dialectic(args.question, n_rounds=n_rounds, n_agents=n_agents)
 
 
 if __name__ == "__main__":

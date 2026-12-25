@@ -1,5 +1,5 @@
 """
-K-ZERO Prediction Engine — run N simulations, aggregate outcomes, plot distribution.
+K-ZERO Prediction Engine: run N simulations, aggregate outcomes, plot distribution.
 
 Core insight: If a question CONVERGES across N runs, it has an answer.
 If it DIVERGES, it's genuinely open. The distribution reveals truth.
@@ -9,10 +9,10 @@ Usage:
     python -m runner.predict "What is the meaning of life?" --runs 20 --rounds 3
 """
 
+import argparse
 import json
 import os
 import random
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -370,22 +370,13 @@ def run_prediction(
 
 def main():
     """CLI entry point."""
-    args = sys.argv[1:]
-    if not args:
-        console.print("[red]Usage: python -m runner.predict \"Your question here\" --runs 10[/red]")
-        sys.exit(1)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("question")
+    parser.add_argument("--runs", type=int, default=10)
+    parser.add_argument("--rounds", type=int, default=3)
+    args = parser.parse_args()
 
-    question = args[0]
-    n_runs = 10
-    rounds = 3
-
-    for i, arg in enumerate(args[1:], 1):
-        if arg == "--runs" and i < len(args):
-            n_runs = int(args[i + 1]) if i + 1 < len(args) else 10
-        elif arg == "--rounds" and i < len(args):
-            rounds = int(args[i + 1]) if i + 1 < len(args) else 3
-
-    run_prediction(question, n_runs=n_runs, rounds_per_run=rounds)
+    run_prediction(args.question, n_runs=args.runs, rounds_per_run=args.rounds)
 
 
 if __name__ == "__main__":

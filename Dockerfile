@@ -11,5 +11,6 @@ COPY --chown=user:user . .
 USER user
 
 EXPOSE 7860
+ENV COUNCIL_HOST=0.0.0.0
 
 CMD ["python", "app.py"]
